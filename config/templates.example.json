@@ -1,0 +1,24 @@
+{
+  "note": "模板是配置不是代码；{{n}} 对应 templates[n].fields 中的字段，值只能来自 data.json 的行。",
+  "filter_field": "FMaterialID.FNumber",
+  "templates": [
+    {
+      "id": "bom-usage",
+      "category": "BOM反查",
+      "filter_field": "FMaterialID.FNumber",
+      "fields": ["FMaterialID.FNumber", "FBomNo", "FBomQty"],
+      "prompt": "物料 {{0}} 的基本 BOM 版本和用量是多少？",
+      "expected": "BOM 版本 {{1}}；用量 {{2}}。来源字段：{{0}} / {{1}} / {{2}}",
+      "reason": "按物料编码查询 BOM 版本与用量"
+    },
+    {
+      "id": "order-amount",
+      "category": "订单履约",
+      "filter_field": "FMaterialID.FNumber",
+      "fields": ["FMaterialID.FNumber", "FBillNo", "FAmount"],
+      "prompt": "订单 {{1}} 中物料 {{0}} 的金额是多少？",
+      "expected": "订单 {{1}}；物料 {{0}}；金额 {{2}}",
+      "reason": "按物料编码核对订单金额"
+    }
+  ]
+}

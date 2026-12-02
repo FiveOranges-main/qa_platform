@@ -1,0 +1,32 @@
+{
+  "skills": {
+    "qa": "~/.workbuddy/skills/onto-qa-app-question-test",
+    "data": "~/.workbuddy/skills/web-data-fetch"
+  },
+  "paths": {
+    "runs": "runs",
+    "profiles": "profiles",
+    "assets": "assets",
+    "prototype": "prototype",
+    "db": "runs/platform.sqlite3"
+  },
+  "execution": {
+    "gap_seconds": 15,
+    "fail_limit": 3,
+    "probe_interval": 60,
+    "watchdog_max_retries": 3
+  },
+  "model": {
+    "api_url": "${QA_MODEL_API_URL}",
+    "api_key_env": "QA_MODEL_API_KEY",
+    "name": "${QA_MODEL_NAME}",
+    "version": "${QA_MODEL_VERSION}",
+    "temperature": 0,
+    "timeout": 120,
+    "anchors_file": "config/anchors.example.json"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8765
+  }
+}

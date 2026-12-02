@@ -1,0 +1,633 @@
+# -*- coding: utf-8 -*-
+"""任务编排：状态机、后台队列、异常映射、账号锁、拓展与判定流水线。"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from expand_cases import compute_diff, generate, merge_candidates
+from platform_config import load_config, run_dir, skill_asset, skill_script
+from profile_utils import assert_profile, freeze_task_profile, load_profile, profile_sha256, validate_profile
+from review_gate import apply_queue, build_queue
+from sync_results import to_html
+
+import platform_store as store
+
+
+class PipelinePause(RuntimeError):
+    pass
+
+
+class PipelineFail(RuntimeError):
+    pass
+
+
+_Q = queue.Queue()
+_QUEUED = set()
+_STARTED = False
+_THREAD_LOCK = threading.Lock()
+
+
+def _now_id():
+    return "run_" + dt.datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + hashlib.sha1(os.urandom(8)).hexdigest()[:6]
+
+
+def _write(path, obj):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _read(path, default=None):
+    p = Path(path)
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
+
+
+def _enqueue(task_id):
+    with _THREAD_LOCK:
+        if task_id not in _QUEUED:
+            _QUEUED.add(task_id)
+            _Q.put(task_id)
+
+
+def start_background():
+    global _STARTED
+    if _STARTED:
+        return
+    _STARTED = True
+    threading.Thread(target=_loop, name="qa-task-worker", daemon=True).start()
+
+
+def _loop():
+    while True:
+        try:
+            task_id = _Q.get(timeout=1)
+        except queue.Empty:
+            task_id = None
+        if task_id:
+            try:
+                _run_task(task_id)
+            except Exception as e:  # 兜底，状态机内部应自行落状态
+                store.event(task_id, "FAILED", "unhandled", str(e))
+                store.save_task(task_id, "FAILED", error=str(e))
+                store.release_lock(task_id)
+            finally:
+                with _THREAD_LOCK:
+                    _QUEUED.discard(task_id)
+            continue
+        # watchdog：固定间隔探活，不指数退避
+        for row in store.list_tasks():
+            if row["state"] == "COLLECTING" and (row["retry_after"] or 0) <= time.time():
+                _enqueue(row["task_id"])
+
+
+def _script(name, args, env=None, task_id=None, label=""):
+    cmd = [sys.executable, name] + [str(x) for x in args]
+    child = os.environ.copy()
+    child.update(env or {})
+    store.event(task_id or "-", "", "script_start", "%s %s" % (label or Path(name).name, " ".join(cmd[1:])))
+    p = subprocess.run(cmd, env=child, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    tail = (p.stdout or p.stderr or "")[-2000:]
+    store.event(task_id or "-", "", "script_end", "%s exit=%s %s" % (label or Path(name).name, p.returncode, tail))
+    return p
+
+
+def _state(task_id, state, **kwargs):
+    store.save_task(task_id, state, **kwargs)
+    store.event(task_id, state, "state", kwargs.get("error") or "")
+
+
+def create_task(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("payload 必须是对象")
+    mode = payload.get("mode", "run_only")
+    if mode not in ("run_only", "expand_and_run"):
+        raise ValueError("mode 必须是 run_only 或 expand_and_run")
+    profile_name = payload.get("profile")
+    if not profile_name:
+        raise ValueError("缺少 profile")
+    profile, _, _ = load_profile(profile_name)
+    assert_profile(profile, profile_name)
+
+    task_id = str(payload.get("task_id") or _now_id())
+    rd = run_dir(task_id)
+    existing = store.get_task(task_id)
+    if existing:
+        return {"task_id": task_id, "state": existing["state"], "existing": True}
+
+    rd.mkdir(parents=True, exist_ok=True)
+    cases_cfg = payload.get("cases") or {}
+    if isinstance(cases_cfg.get("inline"), list):
+        cases = cases_cfg["inline"]
+    elif cases_cfg.get("path"):
+        cases = _read(cases_cfg["path"], [])
+    else:
+        raise ValueError("cases.inline 或 cases.path 必须提供一个")
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("cases 必须是非空数组")
+    _write(rd / "cases.json", cases)
+
+    src = payload.get("source") or {}
+    target = payload.get("target") or {}
+    assistant = target.get("assistant_ref") or ""
+    if not assistant and target.get("curl_file"):
+        try:
+            from run_collect import _find_message_request
+            msg = _find_message_request(Path(target["curl_file"]).read_text(encoding="utf-8"))
+            if msg and msg.get("body"):
+                m = re.search(r'"assistantRef"\s*:\s*"([^"]+)"', msg["body"])
+                assistant = m.group(1) if m else ""
+        except OSError:
+            pass
+
+    task = {
+        "task_id": task_id,
+        "profile": profile_name,
+        "case_count": len(cases),
+        "title": payload.get("title") or task_id,
+        "lead": payload.get("lead", ""),
+        "truth_note": payload.get("truth_note", ""),
+        "target": assistant,
+        "report": payload.get("report") or {},
+        "mode": mode,
+    }
+    freeze_task_profile(task, profile_name)
+    _write(rd / "task.json", task)
+
+    results = _read(rd / "results.json", {}) or {}
+    if profile.get("verdict_mode") == "binary":
+        for c in cases:
+            results.setdefault(c["qid"], {"verdict": "未采集", "reason": "", "answer_html": "", "summary": ""})
+    else:
+        for c in cases:
+            results.setdefault(c["qid"], {"answer_html": "", "summary": "", "issues": [], "miss": []})
+    _write(rd / "results.json", results)
+
+    expansion = payload.get("expansion") or {}
+    need_confirm = mode == "expand_and_run" and not expansion.get("filter_field_confirmed", False)
+    state = "WAIT_CONFIRM" if need_confirm else "CREATED"
+    account = (target.get("cookie_env") or "QA_COOKIE") + "|" + assistant
+    stored = dict(payload)
+    stored["task_id"] = task_id
+    stored.setdefault("execution", {})
+    store.save_task(task_id, state, profile=profile_name, mode=mode, target=assistant,
+                    account=account, payload=stored)
+    store.event(task_id, state, "created", "cases=%d mode=%s" % (len(cases), mode))
+    if not need_confirm:
+        _enqueue(task_id)
+    return {"task_id": task_id, "state": state, "case_count": len(cases)}
+
+
+def confirm_task(task_id, confirm):
+    row = store.get_task(task_id)
+    if not row:
+        raise KeyError(task_id)
+    if row["state"] != "WAIT_CONFIRM":
+        return {"task_id": task_id, "state": row["state"], "message": "无需确认"}
+    payload = row["payload"] or {}
+    expansion = payload.setdefault("expansion", {})
+    if confirm.get("filter_field_confirmed"):
+        expansion["filter_field_confirmed"] = True
+    rd = run_dir(task_id)
+    if (rd / "cases_candidate.json").exists():
+        reviewed = confirm.get("reviewed_items")
+        if reviewed is None and confirm.get("reviewed_file"):
+            reviewed = _read(confirm["reviewed_file"], {})
+        if reviewed is None:
+            return {"task_id": task_id, "state": "WAIT_CONFIRM", "message": "待审用例尚未审核"}
+        candidates = _read(rd / "cases_candidate.json", [])
+        approved, rejected = apply_queue(candidates, reviewed)
+        original = _read(rd / "cases_original.json", [])
+        diff = _read(rd / "expansion_diff.json", {})
+        merge_candidates(original, approved, rd, diff)
+        task = _read(rd / "task.json", {})
+        task["case_count"] = len(_read(rd / "cases.json", []))
+        _write(rd / "task.json", task)
+        store.event(task_id, "WAIT_CONFIRM", "review_applied", "approved=%d rejected=%d" % (len(approved), len(rejected)))
+    store.save_task(task_id, "VALIDATING", payload=payload, error="")
+    _enqueue(task_id)
+    return {"task_id": task_id, "state": "VALIDATING"}
+
+
+def resume_task(task_id):
+    row = store.get_task(task_id)
+    if not row:
+        raise KeyError(task_id)
+    if row["state"] not in ("PAUSED", "CANCELLED", "FAILED"):
+        return {"task_id": task_id, "state": row["state"], "message": "当前状态无需续跑"}
+    store.save_task(task_id, "COLLECTING", error="", retry_after=None, watchdog_retries=0)
+    store.event(task_id, "COLLECTING", "resume", "使用 --failed 只补未完成题")
+    _enqueue(task_id)
+    return {"task_id": task_id, "state": "COLLECTING"}
+
+
+def cancel_task(task_id):
+    row = store.get_task(task_id)
+    if not row:
+        raise KeyError(task_id)
+    store.save_task(task_id, "CANCELLED", error="用户取消")
+    store.release_lock(task_id)
+    store.event(task_id, "CANCELLED", "cancel", "")
+    return {"task_id": task_id, "state": "CANCELLED"}
+
+
+def _run_task(task_id):
+    row = store.get_task(task_id)
+    if not row or row["state"] not in ("CREATED", "VALIDATING", "EXPANDING", "COLLECTING", "SCORING", "REPORTING"):
+        return
+    payload = row["payload"] or {}
+    rd = run_dir(task_id)
+    try:
+        _state(task_id, "VALIDATING")
+        task = _read(rd / "task.json", {})
+        profile, _, _ = load_profile(task["profile"])
+        errors = validate_profile(profile, task["profile"])
+        if errors:
+            raise PipelineFail("profile 校验失败: " + "; ".join(errors))
+        if task.get("profile_sha256") != profile_sha256(task["profile"]):
+            raise PipelineFail("profile_sha256 与冻结值不一致")
+        for key in ("target", "source"):
+            cfg = payload.get(key) or {}
+            curl = cfg.get("curl_file")
+            if curl and not Path(curl).exists():
+                raise PipelineFail("%s.curl_file 不存在: %s" % (key, curl))
+        if payload.get("mode") == "expand_and_run":
+            _state(task_id, "EXPANDING")
+            if not _expand(task_id, rd, payload, profile):
+                return
+
+        _state(task_id, "COLLECTING")
+        if not _collect(task_id, rd, payload):
+            return
+
+        _state(task_id, "SCORING")
+        _score(task_id, rd, payload, profile)
+
+        _state(task_id, "REPORTING")
+        _report(task_id, rd, payload)
+        _state(task_id, "DONE", report_path=str(rd / "report.html"))
+        store.event(task_id, "DONE", "completed", "")
+    except PipelinePause as e:
+        _state(task_id, "PAUSED", error=str(e))
+        store.release_lock(task_id)
+    except PipelineFail as e:
+        _state(task_id, "FAILED", error=str(e))
+        store.release_lock(task_id)
+    except Exception as e:
+        _state(task_id, "FAILED", error="%s: %s" % (type(e).__name__, e))
+        store.release_lock(task_id)
+
+
+def _expand(task_id, rd, payload, profile):
+    expansion = payload.get("expansion") or {}
+    source = payload.get("source") or {}
+    if not expansion.get("filter_field_confirmed"):
+        _state(task_id, "WAIT_CONFIRM", error="过滤字段未确认", payload=payload)
+        return False
+    adapter_ref = source.get("adapter") or "k3cloud.json"
+    adapter = Path(adapter_ref)
+    if not adapter.exists():
+        adapter = Path(skill_asset("adapters/" + adapter_ref, "data"))
+    if not adapter.exists():
+        raise PipelineFail("取数 adapter 不存在: %s" % adapter_ref)
+    adapter_data = _read(adapter, {})
+    obj = source.get("object")
+    if not obj:
+        objects = adapter_data.get("objects") or {}
+        obj = next(iter(objects), None)
+    if not obj:
+        raise PipelineFail("adapter 未声明 object")
+    if source.get("curl_file"):
+        _script(skill_script("parse_curl.py", "data"),
+                ["--curl-file", source["curl_file"], "--out", rd / "source_request.json"],
+                task_id=task_id, label="parse_curl")
+    fetch_args = ["--adapter", adapter, "--object", obj, "--out", rd / "data.json",
+                  "--filter", source.get("filter", "")]
+    if expansion.get("filter_field_confirmed"):
+        fetch_args.append("--filter-confirmed")
+    if source.get("cap"):
+        fetch_args += ["--cap", source["cap"]]
+    p = _script(skill_script("fetch.py", "data"), fetch_args, task_id=task_id, label="fetch")
+    if p.returncode != 0:
+        raise PipelineFail("取数失败 exit=%s" % p.returncode)
+    p = _script(skill_script("verify.py", "data"),
+                ["--data", rd / "data.json", "--adapter", adapter, "--out", rd / "manifest.json"],
+                task_id=task_id, label="verify")
+    if p.returncode != 0:
+        raise PipelineFail("取数核验失败 exit=%s" % p.returncode)
+    manifest = _read(rd / "manifest.json", {})
+    if manifest.get("verdict") != "通过":
+        raise PipelineFail("取数核验不通过: %s" % manifest.get("warnings", []))
+
+    data = _read(rd / "data.json", {})
+    tpl_cfg = expansion.get("templates") or []
+    if isinstance(tpl_cfg, str):
+        templates = (_read(tpl_cfg, {}) or {}).get("templates", [])
+    elif isinstance(tpl_cfg, dict):
+        templates = tpl_cfg.get("templates", [])
+    else:
+        templates = tpl_cfg
+    if not templates:
+        raise PipelineFail("expansion.templates 不能为空")
+    original = _read(rd / "cases.json", [])
+    _write(rd / "cases_original.json", original)
+    candidates, removed, exp_manifest = generate(
+        data, templates, expansion.get("target_count", 50),
+        expansion.get("dedup_threshold", 0.9), True,
+        bool(expansion.get("polish")))
+    diff = compute_diff(original, candidates)
+    _write(rd / "expansion_manifest.json", exp_manifest)
+    _write(rd / "dedup_removed.json", removed)
+    _write(rd / "expansion_diff.json", diff)
+    if expansion.get("require_review", True):
+        _write(rd / "cases_candidate.json", candidates)
+        _write(rd / "review_queue.json", build_queue(candidates, True))
+        payload["pending_review"] = True
+        _state(task_id, "WAIT_CONFIRM", error="拓展用例待人工审核", payload=payload)
+        return False
+    merge_candidates(original, candidates, rd, diff)
+    task = _read(rd / "task.json", {})
+    task["case_count"] = len(_read(rd / "cases.json", []))
+    _write(rd / "task.json", task)
+    return True
+
+
+def _collect(task_id, rd, payload):
+    target = payload.get("target") or {}
+    cookie_env = target.get("cookie_env") or "QA_COOKIE"
+    if not os.environ.get(cookie_env):
+        raise PipelinePause("凭证环境变量 %s 未设置" % cookie_env)
+    row = store.get_task(task_id)
+    account = row["account"] if row else cookie_env
+    ok, detail = store.acquire_lock(account, task_id)
+    if not ok:
+        raise PipelinePause(detail)
+    exec_cfg = payload.get("execution") or {}
+    args = ["--curl-file", target.get("curl_file", ""),
+            "--out", rd / "progress.json",
+            "--cases", rd / "cases.json",
+            "--cookie-env", cookie_env,
+            "--profile", _read(rd / "task.json", {}).get("profile", ""),
+            "--gap-seconds", exec_cfg.get("gap_seconds", load_config()["execution"]["gap_seconds"]),
+            "--fail-limit", exec_cfg.get("fail_limit", load_config()["execution"]["fail_limit"]),
+            "--probe-interval", exec_cfg.get("probe_interval", load_config()["execution"]["probe_interval"]),
+            "--run", "--failed"]
+    if target.get("assistant_ref"):
+        args += ["--assistant-ref", target["assistant_ref"]]
+    p = _script(str(Path(__file__).with_name("run_collect.py")), args, task_id=task_id, label="collect")
+    if p.returncode == 4:
+        raise PipelinePause("BUDGET_EXCEEDED：额度耗尽，不重试，恢复后 resume")
+    if p.returncode == 3:
+        max_retry = load_config()["execution"]["watchdog_max_retries"]
+        tries = (row.get("watchdog_retries") or 0) + 1
+        if tries > max_retry:
+            raise PipelinePause("连续失败达上限，已停止自动探活")
+        interval = exec_cfg.get("probe_interval", load_config()["execution"]["probe_interval"])
+        store.save_task(task_id, "COLLECTING", watchdog_retries=tries, retry_after=time.time() + interval,
+                        error="连续失败 %d 次，%ss 后固定间隔探活" % (tries, interval))
+        store.event(task_id, "COLLECTING", "watchdog", "第 %d 次探活安排" % tries)
+        return False
+    if p.returncode != 0:
+        raise PipelinePause("采集失败 exit=%s" % p.returncode)
+    progress = _read(rd / "progress.json", {}) or {}
+    answers = [v for v in progress.values() if isinstance(v, dict) and v.get("answer")]
+    if not answers:
+        raise PipelinePause("本轮无有效答案，请确认会话/Cookie 后重贴 cURL 并 resume")
+    errs = [v.get("err", "") for v in progress.values() if isinstance(v, dict) and v.get("err")]
+    if any("401" in str(e) or "403" in str(e) or "session" in str(e).lower() for e in errs):
+        raise PipelinePause("会话失效，请重贴 cURL 后 resume")
+    store.release_lock(task_id)
+    return True
+
+
+def _score(task_id, rd, payload, profile):
+    cases = _read(rd / "cases.json", [])
+    results = _read(rd / "results.json", {}) or {}
+    progress = _read(rd / "progress.json", {}) or {}
+    for c in cases:
+        qid = c["qid"]
+        r = results.setdefault(qid, {})
+        ans = (progress.get(qid) or {}).get("answer")
+        if ans and not r.get("answer_html"):
+            r["answer_html"] = to_html(ans)
+            r["summary"] = "真采集回答（%d字）" % len(ans)
+            r["collected_elapsed"] = (progress.get(qid) or {}).get("elapsed")
+            r["collected_session"] = (progress.get(qid) or {}).get("session_id")
+    exec_cfg = payload.get("execution") or {}
+    if exec_cfg.get("auto_judge", True):
+        from model_judge import judge, merge_judgements, model_meta, run_anchor_calibration
+        ok, detail = run_anchor_calibration(profile)
+        store.event(task_id, "SCORING", "anchor_calibration", detail)
+        if not ok:
+            raise PipelineFail(detail)
+        items, meta = judge(cases, results, profile)
+        merge_judgements(results, items, profile)
+        store.save_model_run(task_id, meta)
+        task = _read(rd / "task.json", {})
+        task["model"] = meta
+        _write(rd / "task.json", task)
+    else:
+        if profile.get("verdict_mode", "score") == "binary":
+            for c in cases:
+                r = results.setdefault(c["qid"], {})
+                if not r.get("verdict"):
+                    r["verdict"] = "未采集"
+        else:
+            from render_report import validate_score_results
+            try:
+                validate_score_results(cases, results, profile)
+            except ValueError as e:
+                raise PipelineFail(str(e))
+    _write(rd / "results.json", results)
+
+
+def _report(task_id, rd, payload):
+    p = _script(str(Path(__file__).with_name("render_report.py")),
+                ["--task", rd / "task.json", "--out", rd / "report.html"],
+                task_id=task_id, label="render")
+    if p.returncode != 0:
+        raise PipelineFail("报告渲染失败 exit=%s" % p.returncode)
+    task = _read(rd / "task.json", {})
+    cases = _read(rd / "cases.json", [])
+    results = _read(rd / "results.json", {}) or {}
+    prev = store.latest_baseline(task.get("profile", ""), task.get("target", ""), task_id)
+    items = []
+    for c in cases:
+        qid = c["qid"]
+        r = results.get(qid, {})
+        current = _verdict_of(r, task)
+        old = prev.get(qid, {}).get("value", "—")
+        if profile_mode(task) == "binary":
+            change = "无变化" if old == current or old == "—" else "判定变化"
+        else:
+            change = "无变化" if old == "—" else ("提升" if _num(current) >= _num(old) else "下降")
+        items.append({"qid": qid, "previous": old, "current": current, "change": change})
+        store.save_baseline(task_id, qid, {"value": current})
+    _write(rd / "baseline_compare.json", {"items": items})
+    # diff 追加到报告：重渲染一次，使新增区块进入 HTML
+    _script(str(Path(__file__).with_name("render_report.py")),
+            ["--task", rd / "task.json", "--out", rd / "report.html"],
+            task_id=task_id, label="render_final")
+
+
+def profile_mode(task):
+    return task.get("verdict_mode") or "binary"
+
+
+def _num(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _verdict_of(result, task):
+    if profile_mode(task) == "binary":
+        return result.get("verdict", "未采集")
+    dims = []
+    try:
+        profile, _, _ = load_profile(task["profile"])
+        dims = [d.get("key") for d in profile.get("dimensions", [])]
+    except Exception:
+        dims = []
+    return round(sum(v for k, v in result.items() if k in dims and isinstance(v, (int, float))), 1)
+
+
+def view_data(task_id):
+    rd = run_dir(task_id)
+    task = _read(rd / "task.json", {})
+    cases = _read(rd / "cases.json", [])
+    results = _read(rd / "results.json", {}) or {}
+    progress = _read(rd / "progress.json", {}) or {}
+    original_results = _read(rd / "results_原报告判定.json", {}) or {}
+    th = {}
+    profile = {}
+    try:
+        profile, _, _ = load_profile(task.get("profile", ""))
+        th = profile.get("thresholds", {})
+    except Exception:
+        pass
+    rows = []
+    for c in cases:
+        qid = c["qid"]
+        r = results.get(qid, {})
+        verdict = r.get("verdict", "")
+        if not verdict:
+            total = r.get("total")
+            if total is None and th:
+                dims = [d.get("key") for d in profile.get("dimensions", [])]
+                total = sum(r.get(k, 0) for k in dims if isinstance(r.get(k), (int, float)))
+            verdict = ("通过" if total >= th.get("pass", 85) else
+                       "条件通过" if total >= th.get("conditional", 70) else "不通过") if total is not None else "未采集"
+        ans = r.get("answer_html") or to_html((progress.get(qid) or {}).get("answer"))
+        old_html = (original_results.get(qid) or {}).get("answer_html", "")
+        rows.append({
+            "qid": qid, "cat": c.get("category", ""), "orig": c.get("orig", ""),
+            "prompt": c.get("prompt", ""), "expected": c.get("expected", ""),
+            "verdict": verdict, "reason": r.get("reason", "") or r.get("why", ""),
+            "elapsed": (progress.get(qid) or {}).get("elapsed") or r.get("collected_elapsed") or 0,
+            "anslen": len(re.sub(r"<[^>]+>", "", ans)),
+            "orig_len": len(re.sub(r"<[^>]+>", "", old_html)) if old_html else 0,
+            "rejudged": r.get("rejudged", ""),
+        })
+    return rows
+
+
+def task_brief(row):
+    rd = run_dir(row["task_id"])
+    task = _read(rd / "task.json", {})
+    cases = _read(rd / "cases.json", [])
+    results = _read(rd / "results.json", {}) or {}
+    if profile_mode(task) == "binary":
+        passed = sum(1 for v in results.values() if v.get("verdict") == "通过")
+    else:
+        try:
+            profile, _, _ = load_profile(task.get("profile", ""))
+            keys = [d.get("key") for d in profile.get("dimensions", [])]
+            line = profile.get("thresholds", {}).get("pass", 85)
+            passed = sum(1 for v in results.values()
+                         if sum(v.get(k, 0) for k in keys if isinstance(v.get(k), (int, float))) >= line)
+        except Exception:
+            passed = 0
+    return {
+        "task_id": row["task_id"], "state": row["state"], "mode": row["mode"],
+        "profile": row["profile"], "target": row["target"], "title": task.get("title", row["task_id"]),
+        "case_count": len(cases), "passed": passed, "created_at": row["created_at"],
+        "error": row.get("error") or "",
+    }
+
+
+def list_views():
+    return [task_brief(r) for r in store.list_tasks()]
+
+
+def get_task_view(task_id):
+    row = store.get_task(task_id)
+    if not row:
+        raise KeyError(task_id)
+    rd = run_dir(task_id)
+    return {
+        "task": task_brief(row),
+        "detail": {k: v for k, v in row.items() if k != "payload"},
+        "cases": _read(rd / "cases.json", []),
+        "progress": _read(rd / "progress.json", {}),
+        "results": _read(rd / "results.json", {}),
+        "events": store.events(task_id),
+        "view_data": view_data(task_id),
+        "report_url": "/tasks/%s/report" % task_id,
+    }
+
+
+def profiles_view():
+    base = Path(load_config()["paths"]["profiles"])
+    out = []
+    for p in sorted(base.glob("*.json")):
+        try:
+            profile, _, _ = load_profile(p.stem)
+            out.append({"name": p.stem, "version": profile.get("version", ""),
+                        "scene": profile.get("scene", ""), "verdict_mode": profile.get("verdict_mode", "score"),
+                        "principle": profile.get("principle", ""),
+                        "sha256": profile_sha256(p.stem),
+                        "dimensions": profile.get("dimensions", []),
+                        "thresholds": profile.get("thresholds", {})})
+        except Exception as e:
+            out.append({"name": p.stem, "error": str(e)})
+    return out
+
+
+def save_profile_version(name, payload):
+    profile, _, _ = load_profile(name)
+    errors = validate_profile(profile, name)
+    if errors:
+        raise ValueError("原 profile 校验失败: " + "; ".join(errors))
+    m = re.match(r"^(.*)-v(\d+)$", name)
+    base, num = (m.group(1), int(m.group(2))) if m else (name, 1)
+    new_name = "%s-v%d" % (base, num + 1)
+    updated = dict(profile)
+    for key in ("scene", "version", "principle", "verdict_mode", "verdicts", "report",
+                "summary_lines", "dimensions", "thresholds", "deduction_hints", "attribution", "note"):
+        if key in payload:
+            updated[key] = payload[key]
+    updated["name"] = new_name
+    updated["version"] = "v%d" % (num + 1)
+    errors = validate_profile(updated, "")
+    if errors:
+        raise ValueError("新 profile 校验失败: " + "; ".join(errors))
+    base_dir = Path(load_config()["paths"]["profiles"])
+    text = json.dumps(updated, ensure_ascii=False, indent=1)
+    (base_dir / (new_name + ".json")).write_text(text, encoding="utf-8")
+    # JSON 也是合法 YAML；无 pyyaml 环境下仍保证双版存在且同构。
+    (base_dir / (new_name + ".yaml")).write_text(text, encoding="utf-8")
+    return {"name": new_name, "version": updated["version"], "sha256": profile_sha256(new_name)}
+
+
+start_background()

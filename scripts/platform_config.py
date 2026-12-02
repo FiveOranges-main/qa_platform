@@ -1,0 +1,132 @@
+# -*- coding: utf-8 -*-
+"""平台配置：环境变量优先，其次是 config/platform.json / config/platform.example.json。
+
+所有路径都从项目根、用户目录或配置推导；代码里不写死具体 skill 绝对路径、
+用例集名、题号、被测助手名或报告标题。
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+_ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def project_root() -> Path:
+    env = os.environ.get("QA_PROJECT_ROOT")
+    if env:
+        return Path(env).expanduser().resolve()
+    return Path(__file__).resolve().parent.parent
+
+
+def _skills_home() -> Path:
+    env = os.environ.get("QA_SKILLS_HOME")
+    if env:
+        return Path(env).expanduser().resolve()
+    return Path.home() / ".workbuddy" / "skills"
+
+
+def _expand(value, root: Path):
+    if not isinstance(value, str):
+        return value
+
+    def sub(m):
+        return os.environ.get(m.group(1), "")
+
+    value = _ENV_REF.sub(sub, value)
+    if value.startswith("~/") or value.startswith("~\\"):
+        value = os.path.expanduser(value)
+    p = Path(value)
+    if not p.is_absolute():
+        p = root / p
+    return str(p.resolve()) if p.exists() or p.parent.exists() else str(p)
+
+
+def load_config() -> dict:
+    root = project_root()
+    explicit = os.environ.get("QA_PLATFORM_CONFIG")
+    candidates = [Path(explicit).expanduser()] if explicit else [
+        root / "config" / "platform.json",
+        root / "config" / "platform.example.json",
+    ]
+    cfg = {}
+    for p in candidates:
+        if p.exists():
+            cfg = json.loads(p.read_text(encoding="utf-8"))
+            break
+    cfg.setdefault("root", str(root))
+
+    home = _skills_home()
+    cfg.setdefault("skills", {})
+    cfg["skills"].setdefault("qa", os.environ.get("QA_SKILL_DIR", str(home / "onto-qa-app-question-test")))
+    cfg["skills"].setdefault("data", os.environ.get("QA_DATA_SKILL_DIR", str(home / "web-data-fetch")))
+
+    cfg.setdefault("paths", {})
+    cfg["paths"].setdefault("runs", str(root / "runs"))
+    cfg["paths"].setdefault("profiles", str(root / "profiles"))
+    cfg["paths"].setdefault("assets", str(root / "assets"))
+    cfg["paths"].setdefault("prototype", str(root / "prototype"))
+    cfg["paths"].setdefault("db", str(root / "runs" / "platform.sqlite3"))
+
+    cfg.setdefault("execution", {})
+    cfg["execution"].setdefault("gap_seconds", int(os.environ.get("QA_GAP_SECONDS", "15")))
+    cfg["execution"].setdefault("fail_limit", int(os.environ.get("QA_FAIL_LIMIT", "3")))
+    cfg["execution"].setdefault("probe_interval", int(os.environ.get("QA_PROBE_INTERVAL", "60")))
+    cfg["execution"].setdefault("watchdog_max_retries", int(os.environ.get("QA_WATCHDOG_MAX_RETRIES", "3")))
+
+    cfg.setdefault("model", {})
+    cfg["model"].setdefault("api_url", os.environ.get("QA_MODEL_API_URL", ""))
+    cfg["model"].setdefault("api_key_env", os.environ.get("QA_MODEL_API_KEY_ENV", "QA_MODEL_API_KEY"))
+    cfg["model"].setdefault("name", os.environ.get("QA_MODEL_NAME", ""))
+    cfg["model"].setdefault("version", os.environ.get("QA_MODEL_VERSION", ""))
+    cfg["model"].setdefault("temperature", 0)
+    cfg["model"].setdefault("timeout", int(os.environ.get("QA_MODEL_TIMEOUT", "120")))
+    cfg["model"].setdefault("anchors_file", os.environ.get("QA_ANCHORS_FILE", str(root / "config" / "anchors.example.json")))
+
+    cfg.setdefault("server", {})
+    cfg["server"].setdefault("host", os.environ.get("QA_SERVER_HOST", "127.0.0.1"))
+    cfg["server"].setdefault("port", int(os.environ.get("QA_SERVER_PORT", "8765")))
+
+    for section in ("skills", "paths", "model"):
+        for k, v in list(cfg[section].items()):
+            if isinstance(v, str):
+                cfg[section][k] = _expand(v, root)
+    return cfg
+
+
+def skill_script(script_name: str, skill: str = "qa") -> str:
+    cfg = load_config()
+    return str(Path(cfg["skills"][skill]) / "scripts" / script_name)
+
+
+def skill_asset(relative: str, skill: str = "data") -> str:
+    cfg = load_config()
+    return str(Path(cfg["skills"][skill]) / relative)
+
+
+def env_name(value: str | None, default: str) -> str:
+    return (value or default).strip()
+
+
+def require_env(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError("环境变量 %s 未设置" % name)
+    return value
+
+
+def runs_dir() -> Path:
+    return Path(load_config()["paths"]["runs"])
+
+
+def profiles_dir() -> Path:
+    return Path(load_config()["paths"]["profiles"])
+
+
+def run_dir(task_id: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", task_id)
+    if not safe or safe in (".", ".."):
+        raise ValueError("非法 task_id: %s" % task_id)
+    return runs_dir() / safe

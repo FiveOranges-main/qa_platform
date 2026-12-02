@@ -1,0 +1,450 @@
+# QA Platform
+
+一个 **profile 驱动的问答测试平台**：把“问答采集 → 判定 → 报告”和“取数 → 核验 → 拓展用例”整合到同一条流水线里。
+
+设计依据见 [`DESIGN.md`](./DESIGN.md)。本 README 说明如何使用。
+
+---
+
+## 1. 平台能力
+
+- **profile 驱动**：判定模式、维度、阈值、报告展示字段全部来自 profile。
+- **版本冻结**：任务创建时写入 `profile_sha256`，老任务按当时口径复现。
+- **两种判定模式**：
+  - `binary`：通过 / 不通过 / 未采集
+  - `score`：五维评分、扣分归因、扣分分布
+- **任务化执行**：SQLite 持久化任务状态，后台队列执行，SSE/状态事件落盘。
+- **人工闸门**：过滤字段未确认、拓展用例待审核时任务停在 `WAIT_CONFIRM`。
+- **断点续跑**：只补 `progress.json` 中无答案的题。
+- **模型判读**：可选，固定 system prompt + JSON schema + `temperature=0`。
+- **取数拓展**：模板 × `data.json` 数据行生成用例，字段值可溯源。
+- **报告中心**：HTML 报告、拓展 diff、跨轮次基线、事件存证。
+
+---
+
+## 2. 环境准备
+
+### Python
+
+代码使用 Python 标准库实现，推荐 Python 3.10+，当前验证环境为 Python 3.12。
+
+不依赖 `pyyaml`、`flask`、`fastapi`、`requests`。
+
+### 外部 skill
+
+平台会调用两个已安装的 skill：
+
+```text
+~/.workbuddy/skills/onto-qa-app-question-test
+~/.workbuddy/skills/web-data-fetch
+```
+
+如路径不同，可设置：
+
+```powershell
+$env:QA_SKILLS_HOME = "你的 skills 根目录"
+```
+
+或在 `config/platform.json` 中修改 `skills.qa` / `skills.data`。
+
+### 配置
+
+可选复制示例配置：
+
+```powershell
+Copy-Item config/platform.example.json config/platform.json
+```
+
+配置优先级由 `scripts/platform_config.py` 决定；凭证不写进配置文件。
+
+---
+
+## 3. 凭证
+
+所有凭证只走环境变量，不落盘。
+
+| 变量 | 用途 |
+|---|---|
+| `QA_COOKIE` | 被测问答站 Cookie |
+| `K3_COOKIE` | 取数站 Cookie |
+| `QA_MODEL_API_URL` | 模型 chat/completions 地址 |
+| `QA_MODEL_API_KEY` | 模型 API Key |
+| `QA_MODEL_NAME` | 模型名 |
+| `QA_MODEL_VERSION` | 模型版本，可选 |
+| `QA_ASSISTANT_REF` | 被测助手标识，可选；也可从 cURL 解析 |
+| `QA_SERVER_HOST` | 服务监听地址，默认 `127.0.0.1` |
+| `QA_SERVER_PORT` | 服务端口，默认 `8765` |
+
+设置示例：
+
+```powershell
+$env:QA_COOKIE = "..."
+$env:K3_COOKIE = "..."
+$env:QA_MODEL_API_URL = "..."
+$env:QA_MODEL_API_KEY = "..."
+$env:QA_MODEL_NAME = "..."
+```
+
+---
+
+## 4. 启动 Web 平台
+
+```powershell
+python scripts/server.py
+```
+
+浏览器打开：
+
+```text
+http://127.0.0.1:8765/
+```
+
+页面包含五个视图：
+
+| 视图 | 作用 |
+|---|---|
+| 总览 | 任务数、通过率、用例数、最近任务 |
+| 任务中心 | 用例结果、判定依据、重判标记 |
+| 报告中心 | 已完成任务的报告入口 |
+| Profile 管理 | 查看/编辑 profile，保存为新版本 |
+| 新建任务 | 创建 run_only / expand_and_run 任务 |
+
+当前前端已接后端数据，但**确认过滤字段、审核用例、续跑、取消任务仍通过 API 操作**，页面暂未做按钮。
+
+---
+
+## 5. 快速创建任务
+
+### 5.1 仅执行测试
+
+`POST /api/tasks` 示例：
+
+```json
+{
+  "mode": "run_only",
+  "profile": "ontoqa-smoke-binary",
+  "title": "一轮新测试",
+  "target": {
+    "curl_file": "runs/<task_id>/curl.txt",
+    "cookie_env": "QA_COOKIE"
+  },
+  "cases": {
+    "format": "json",
+    "path": "runs/<task_id>/cases.json"
+  },
+  "execution": {
+    "auto_judge": false,
+    "gap_seconds": 15,
+    "fail_limit": 3,
+    "probe_interval": 60
+  },
+  "report": {
+    "include_diff": true,
+    "include_sse_events": true
+  }
+}
+```
+
+说明：
+
+- `auto_judge=false`：不调模型，适合已有人工判定结果。
+- `auto_judge=true`：调用模型判读，必须配置模型环境变量。
+
+### 5.2 取数拓展后执行
+
+```json
+{
+  "mode": "expand_and_run",
+  "profile": "ontoqa-smoke-binary",
+  "target": {
+    "curl_file": "runs/<task_id>/curl.txt",
+    "cookie_env": "QA_COOKIE"
+  },
+  "source": {
+    "curl_file": "runs/<task_id>/source_curl.txt",
+    "cookie_env": "K3_COOKIE",
+    "adapter": "k3cloud.json",
+    "object": "ENG_BOM"
+  },
+  "cases": {
+    "format": "json",
+    "path": "runs/<task_id>/cases.json"
+  },
+  "profile": "ontoqa-smoke-binary",
+  "expansion": {
+    "filter_field_confirmed": false,
+    "target_count": 50,
+    "require_review": true,
+    "templates": []
+  }
+}
+```
+
+如果 `filter_field_confirmed=false`，任务会停在 `WAIT_CONFIRM`，不会自动继续。
+
+---
+
+## 6. 常用 API
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| GET | `/api/health` | 健康检查 |
+| GET | `/tasks` | 任务列表 |
+| GET | `/api/tasks/<id>` | 任务详情 |
+| POST | `/api/tasks` | 创建任务 |
+| POST | `/api/tasks/<id>/confirm` | 确认过滤字段 / 提交审核 |
+| POST | `/api/tasks/<id>/resume` | 续跑 |
+| POST | `/api/tasks/<id>/cancel` | 取消 |
+| GET | `/api/tasks/<id>/view-data` | 前端用例视图数据 |
+| GET | `/api/tasks/<id>/events` | 事件存证 |
+| GET | `/tasks/<id>/report` | 打开 HTML 报告 |
+| GET | `/api/profiles` | profile 列表 |
+| POST | `/api/profiles` | 保存 profile 新版本 |
+
+确认示例：
+
+```powershell
+Invoke-RestMethod `
+  -Method Post `
+  -Uri "http://127.0.0.1:8765/api/tasks/<task_id>/confirm" `
+  -ContentType "application/json" `
+  -Body '{"filter_field_confirmed":true}'
+```
+
+带审核结果：
+
+```json
+{
+  "filter_field_confirmed": true,
+  "reviewed_items": [
+    {"qid": "EX-xxx", "approved": true},
+    {"qid": "EX-yyy", "approved": false}
+  ]
+}
+```
+
+---
+
+## 7. 命令行用法
+
+### 7.1 从既有报告抽取用例
+
+```powershell
+python scripts/extract_smoke.py `
+  --src 原报告.html `
+  --out runs/<task_id> `
+  --profile ontoqa-smoke-binary `
+  --title "测试标题" `
+  --target "被测助手标识" `
+  --lead "导语" `
+  --truth-note "真值说明"
+```
+
+只抽部分题：
+
+```powershell
+--qid 题目ID1 --qid 题目ID2
+```
+
+标记人工复核：
+
+```powershell
+--manual-recheck 题目ID
+```
+
+### 7.2 真采集
+
+```powershell
+$env:QA_COOKIE = "..."
+python scripts/run_collect.py `
+  --curl-file runs/<task_id>/curl.txt `
+  --out runs/<task_id>/progress.json `
+  --cases runs/<task_id>/cases.json `
+  --profile ontoqa-smoke-binary `
+  --run `
+  --failed
+```
+
+不加 `--run` 只生成配置。
+
+### 7.3 同步答案
+
+```powershell
+python scripts/sync_results.py --run runs/<task_id>
+```
+
+看字数差：
+
+```powershell
+python scripts/sync_results.py --run runs/<task_id> --diff
+```
+
+### 7.4 逐题重判
+
+生成待判清单：
+
+```powershell
+python scripts/sync_results.py --run runs/<task_id> --rejudge
+```
+
+编辑：
+
+```text
+runs/<task_id>/pending_rejudge.json
+```
+
+写回：
+
+```powershell
+python scripts/sync_results.py `
+  --run runs/<task_id> `
+  --apply-rejudge runs/<task_id>/pending_rejudge.json
+```
+
+### 7.5 渲染报告
+
+```powershell
+python scripts/render_report.py --task runs/<task_id>/task.json
+```
+
+默认输出：
+
+```text
+runs/<task_id>/report.html
+```
+
+score 模式基于原报告做纯加法注入：
+
+```powershell
+python scripts/render_report.py `
+  --task runs/<task_id>/task.json `
+  --src 原报告.html `
+  --out runs/<task_id>/report.html
+```
+
+### 7.6 取数拓展
+
+```powershell
+python scripts/expand_cases.py `
+  --data runs/<task_id>/data.json `
+  --templates config/templates.example.json `
+  --out runs/<task_id> `
+  --original runs/<task_id>/cases.json `
+  --target-count 50 `
+  --dedup-threshold 0.9 `
+  --filter-field-confirmed `
+  --require-review
+```
+
+审核后合并：
+
+```powershell
+python scripts/expand_cases.py `
+  --data runs/<task_id>/data.json `
+  --templates config/templates.example.json `
+  --out runs/<task_id> `
+  --original runs/<task_id>/cases.json `
+  --filter-field-confirmed `
+  --reviewed runs/<task_id>/review_queue.json
+```
+
+---
+
+## 8. Profile 使用说明
+
+每个 profile 必须同时有 `.json` 和 `.yaml` 两版。
+
+- `.json` 是 sha256 的规范来源。
+- `.yaml` 供人阅读/编辑；保存新版本时平台会写同构双版。
+- 修改 profile 不要覆盖旧版，应通过 Profile 管理页或 `POST /api/profiles` 生成新版本。
+
+当前内置：
+
+```text
+profiles/ontoqa-smoke-binary.json / .yaml
+profiles/customer-faq-v5.json / .yaml
+```
+
+---
+
+## 9. 任务状态
+
+```text
+CREATED → VALIDATING → [EXPANDING] → COLLECTING → SCORING → REPORTING → DONE
+              ↓              ↓             ↓
+           PAUSED ←──────────┴─────────────┘
+              ↓ resume
+           FAILED / CANCELLED
+```
+
+常见状态：
+
+| 状态 | 含义 |
+|---|---|
+| `WAIT_CONFIRM` | 等待人工确认过滤字段或审核用例 |
+| `PAUSED` | 额度耗尽、会话失效、无有效答案；可 resume |
+| `FAILED` | 取数核验失败、评分结构非法等 |
+| `DONE` | 报告已生成 |
+
+注意：
+
+- `BUDGET_EXCEEDED` 不自动重试。
+- 续跑一律只补没有答案的题。
+- 判定不能跨轮沿用，每轮必须基于当前答案。
+
+---
+
+## 10. 目录结构
+
+```text
+.
+├── DESIGN.md
+├── README.md
+├── HANDOFF.md
+├── config/
+│   ├── platform.example.json
+│   ├── anchors.example.json
+│   └── templates.example.json
+├── profiles/
+│   ├── ontoqa-smoke-binary.json / .yaml
+│   └── customer-faq-v5.json / .yaml
+├── prototype/
+│   ├── index.html
+│   └── index.template.html
+├── runs/
+│   ├── platform.sqlite3
+│   └── <task_id>/
+│       ├── task.json
+│       ├── cases.json
+│       ├── progress.json
+│       ├── results.json
+│       ├── report.html
+│       └── events.jsonl
+└── scripts/
+    ├── server.py
+    ├── platform_engine.py
+    ├── platform_store.py
+    ├── platform_config.py
+    ├── render_report.py
+    ├── run_collect.py
+    ├── sync_results.py
+    ├── model_judge.py
+    ├── expand_cases.py
+    ├── build_truth.py
+    ├── dedup_cases.py
+    └── review_gate.py
+```
+
+---
+
+## 11. 当前限制
+
+- 前端尚未提供确认 / 审核 / 续跑 / 取消按钮，需要调 API。
+- 服务重启后，只有 `COLLECTING` 状态会自动重新入队，其他中间态可能卡住。
+- 取消任务不会终止已启动的子进程。
+- 服务没有鉴权，适合内网/本机使用。
+- 模型协议目前按 OpenAI-compatible 实现。
+- 锚题文件目前是模板占位符，正式使用前需替换。
+- 真采集、取数拓展和模型判读需要真实凭证，仓库内未做线上实跑。
+
+更详细的技术交接见 [`HANDOFF.md`](./HANDOFF.md)。

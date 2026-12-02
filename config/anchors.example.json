@@ -1,0 +1,19 @@
+{
+  "note": "锚题校准集：模型判读前先跑这些题；任一关键字段不符即拒绝进入正式判定。占位符请替换为真实用例。",
+  "cases": [
+    {
+      "qid": "<anchor-qid-1>",
+      "prompt": "<题面>",
+      "expected": "<预期要点>",
+      "answer": "<标准答案>",
+      "assert": {"verdict": "通过", "reason_contains": ["<关键词>"]}
+    },
+    {
+      "qid": "<anchor-qid-2>",
+      "prompt": "<题面>",
+      "expected": "<预期要点>",
+      "answer": "<已知错误答案>",
+      "assert": {"verdict": "不通过"}
+    }
+  ]
+}

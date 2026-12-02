@@ -1,0 +1,8 @@
+待跑 1 题
+SM-API-02 OK 888字 46.7s
+本轮完成
+base_url = https://chatbox.smshj.com/api/v1/workspace
+assistantRef = kd-sales-analysis
+配置写入 D:\杂件\智渊\WorkBuddy\qa_platform\runs\smoke10\collect_config.json
+
+[批量采集] 调 collect.py ...

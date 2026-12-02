@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QA Platform · 测试平台原型</title>
+<style>
+:root{
+  --bg:#f4f6f9; --panel:#fff; --panel2:#fafbfc; --line:#e3e7ed; --line2:#eef1f5;
+  --text:#1f2733; --muted:#6b7583; --hint:#9aa4b1;
+  --blue:#2563eb; --blue-bg:#eff5ff; --green:#0f9d6e; --green-bg:#eaf8f2;
+  --red:#dc3c3c; --red-bg:#fdeeee; --amber:#c47d0c; --amber-bg:#fdf5e5;
+  --purple:#7c4dbd; --purple-bg:#f4eefc;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;background:var(--bg);color:var(--text);font-size:13.5px;line-height:1.6}
+.top{height:56px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 24px;gap:12px;position:sticky;top:0;z-index:10}
+.logo{width:28px;height:28px;flex-shrink:0;border-radius:8px;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:700;font-size:15px}
+.brand{font-size:15px;font-weight:600;letter-spacing:.2px;white-space:nowrap;flex-shrink:0}
+.tag{font-size:11px;background:var(--blue-bg);color:var(--blue);padding:2px 8px;border-radius:5px;border:1px solid #d6e5ff;white-space:nowrap;flex-shrink:0}
+.top .sp{flex:1}
+.env{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;white-space:nowrap;flex-shrink:0}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green)}
+.avatar{width:28px;height:28px;border-radius:50%;background:#e8edf5;color:var(--muted);display:grid;place-items:center;font-size:12px}
+.wrap{display:flex;min-height:calc(100vh - 56px)}
+.side{width:200px;background:var(--panel);border-right:1px solid var(--line);padding:16px 12px;flex-shrink:0}
+.nav-t{font-size:11px;color:var(--hint);padding:8px 10px 6px;letter-spacing:.5px}
+.nav a{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:8px;color:var(--muted);text-decoration:none;font-size:13px;margin-bottom:2px;cursor:pointer}
+.nav a:hover{background:var(--panel2);color:var(--text)}
+.nav a.on{background:var(--blue-bg);color:var(--blue);font-weight:600}
+.nav .ic{width:16px;text-align:center;font-size:14px}
+.main{flex:1;padding:26px 32px;max-width:1180px;min-width:0}
+.view{display:none}.view.on{display:block}
+h1{font-size:21px;margin:0 0 4px}h2{font-size:15px;margin:24px 0 12px}
+.sub{color:var(--muted);font-size:12.5px;margin:0 0 20px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:22px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:16px 18px}
+.stat .n{font-size:26px;font-weight:700;line-height:1.2}.stat .l{font-size:12px;color:var(--muted);margin-top:4px}
+.stat.b .n{color:var(--blue)}.stat.g .n{color:var(--green)}.stat.r .n{color:var(--red)}.stat.a .n{color:var(--amber)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:18px 20px;margin-bottom:16px}
+.card h3{margin:0 0 14px;font-size:14px;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--line2);vertical-align:top}
+th{color:var(--muted);font-weight:500;font-size:11.5px;background:var(--panel2)}
+tr:last-child td{border-bottom:0}
+tbody tr:hover{background:#fbfcfe}
+.badge{display:inline-block;font-size:11px;padding:2px 9px;border-radius:5px;font-weight:600;white-space:nowrap}
+.b-pass{background:var(--green-bg);color:var(--green)}.b-fail{background:var(--red-bg);color:var(--red)}
+.b-wait{background:var(--amber-bg);color:var(--amber)}.b-info{background:var(--blue-bg);color:var(--blue)}
+.b-purple{background:var(--purple-bg);color:var(--purple)}
+.muted{color:var(--muted)}.hint{color:var(--hint);font-size:11.5px}
+.mono{font-family:ui-monospace,'SFMono-Regular',Consolas,monospace;font-size:12px}
+.btn{display:inline-flex;align-items:center;gap:6px;background:var(--blue);color:#fff;border:0;border-radius:8px;padding:8px 15px;font-size:12.5px;cursor:pointer;font-weight:500}
+.btn.ghost{background:var(--panel);color:var(--text);border:1px solid var(--line)}
+.btn:hover{opacity:.88}
+.head{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px}
+.head .sp{flex:1}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px 24px;margin:6px 0 2px}
+.kv div{font-size:12.5px}.kv b{color:var(--muted);font-weight:400;margin-right:8px}
+.phase{display:flex;gap:2px;height:9px;border-radius:5px;overflow:hidden;background:var(--line2);margin:10px 0 6px}
+.phase i{display:block}
+.legend{display:flex;gap:16px;font-size:11.5px;color:var(--muted);flex-wrap:wrap}
+.legend span{display:flex;align-items:center;gap:5px}.legend i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.row-exp{background:var(--panel2);padding:13px 16px;font-size:12px}
+.row-exp .lbl{color:var(--muted);font-size:11px;margin-bottom:3px}
+.row-exp .blk{margin-bottom:9px}.row-exp .blk:last-child{margin-bottom:0}
+details summary{cursor:pointer;color:var(--blue);font-size:12px}
+.prof-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.prof{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:16px 18px}
+.prof .nm{font-size:14px;font-weight:600;margin-bottom:6px;display:flex;align-items:center;gap:8px}
+.prof .desc{font-size:12px;color:var(--muted);min-height:38px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:820px){.form-grid{grid-template-columns:1fr}.side{display:none}.main{padding:18px}}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select,textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:12.5px;font-family:inherit;background:var(--panel);color:var(--text)}
+textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monospace;font-size:11.5px}
+.fld{margin-bottom:15px}
+.seg{display:flex;gap:8px;margin-bottom:18px}
+.seg button{flex:1;padding:13px;border:1px solid var(--line);background:var(--panel);border-radius:10px;text-align:left;cursor:pointer;font-family:inherit;color:var(--text)}
+.seg button.on{border-color:var(--blue);background:var(--blue-bg)}
+.seg button b{display:block;font-size:13px;margin-bottom:3px}.seg button span{font-size:11.5px;color:var(--muted)}
+.code{background:#f7f9fc;border:1px solid var(--line);border-radius:8px;padding:13px;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;white-space:pre-wrap;max-height:230px;overflow:auto;line-height:1.65}
+.rpt{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line2)}
+.rpt:last-child{border-bottom:0}
+.rpt .ic{width:36px;height:36px;border-radius:8px;display:grid;place-items:center;font-size:15px;background:var(--blue-bg);color:var(--blue)}
+.rpt .info{flex:1}.rpt .info b{font-size:13px}.rpt .info div{font-size:11.5px;color:var(--muted)}
+.diff{font-size:11.5px}.diff .up{color:var(--green)}.diff .dn{color:var(--red)}
+.mask{position:fixed;inset:0;background:rgba(20,28,40,.42);display:none;place-items:center;z-index:50;padding:20px}
+.mask.on{display:grid}
+.modal{background:var(--panel);border-radius:14px;width:min(640px,100%);max-height:88vh;overflow:auto;padding:22px 24px;box-shadow:0 16px 48px rgba(0,0,0,.18)}
+.modal h3{margin:0 0 4px;font-size:16px}
+.modal .x{float:right;cursor:pointer;color:var(--hint);font-size:20px;line-height:1}
+.ver{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.ver .v{padding:5px 10px;border-radius:6px;border:1px solid var(--line);font-size:11.5px;cursor:pointer;background:var(--panel)}
+.ver .v.cur{background:var(--blue-bg);border-color:#bcd4ff;color:var(--blue);font-weight:600}
+.note{background:var(--amber-bg);border-left:3px solid var(--amber);padding:9px 12px;border-radius:5px;font-size:11.5px;color:#7a5607;margin:12px 0}
+.dimrow{display:grid;grid-template-columns:1fr 1fr 70px;gap:8px;margin-bottom:6px}
+.dimrow input{padding:6px 9px;font-size:12px}
+</style></head><body>
+<div class="top">
+  <div class="logo">Q</div><div class="brand">QA Platform</div><span class="tag">原型 · 前端演示</span>
+  <div class="sp"></div>
+  <div class="env"><span class="dot"></span>被测站 chatbox.smshj.com</div>
+  <div class="avatar">龙</div>
+</div>
+<div class="wrap">
+<aside class="side">
+  <div class="nav-t">工作台</div>
+  <nav class="nav">
+    <a data-v="dash" class="on"><span class="ic">▦</span>总览</a>
+    <a data-v="tasks"><span class="ic">▤</span>任务中心</a>
+    <a data-v="report"><span class="ic">▧</span>报告中心</a>
+  </nav>
+  <div class="nav-t">配置</div>
+  <nav class="nav">
+    <a data-v="profile"><span class="ic">◇</span>Profile 管理</a>
+    <a data-v="new"><span class="ic">＋</span>新建任务</a>
+  </nav>
+</aside>
+<main class="main">
+
+<section class="view on" id="v-dash">
+  <h1>总览</h1><p class="sub">测试平台运行状态与最近任务 · 数据来自后端接口，离线时使用内嵌兜底</p>
+  <div class="stats">
+    <div class="stat b"><div class="n">4</div><div class="l">累计任务</div></div>
+    <div class="stat g"><div class="n">100%</div><div class="l">最新通过率</div></div>
+    <div class="stat"><div class="n">10</div><div class="l">本题集用例</div></div>
+    <div class="stat a"><div class="n">415<span style="font-size:14px">s</span></div><div class="l">采集总耗时</div></div>
+  </div>
+  <div class="card">
+    <h3>最近任务</h3>
+    <table><thead><tr><th>任务</th><th>流程</th><th>Profile</th><th>状态</th><th>进度</th><th>时间</th></tr></thead><tbody id="recentRows">
+      <tr><td colspan="6" class="muted">加载中…</td></tr>
+    </tbody></table>
+  </div>
+  <div class="card">
+    <h3>快速开始</h3>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button class="btn" onclick="go('new')">＋ 新建任务</button>
+      <button class="btn ghost" onclick="go('report')">查看报告</button>
+      <button class="btn ghost" onclick="go('profile')">管理 Profile</button>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="v-tasks">
+  <h1>任务中心</h1><p class="sub">任务状态与执行详情 · 点击用例展开判定依据</p>
+  <div class="card">
+    <div class="head">
+      <div><div style="font-size:15px;font-weight:600">任务详情</div><div class="hint mono">选择任务后由后端接口填充</div></div>
+      <div class="sp"></div><span class="badge b-info">加载中</span>
+    </div>
+    <div class="kv">
+      <div><b>流程</b>—</div><div><b>被测助手</b>—</div>
+      <div><b>创建时间</b>—</div><div><b>状态</b>—</div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>阶段耗时</h3>
+    <div class="phase"><i style="background:var(--blue);width:3%"></i><i style="background:var(--purple);width:82%"></i><i style="background:var(--amber);width:9%"></i><i style="background:var(--green);width:6%"></i></div>
+    <div class="legend"><span><i style="background:var(--blue)"></i>接入 2s</span><span><i style="background:var(--purple)"></i>采集 415s</span><span><i style="background:var(--amber)"></i>判定 45s</span><span><i style="background:var(--green)"></i>报告 1s</span></div>
+  </div>
+  <div class="card">
+    <h3>用例结果 <span class="hint">10 条 · 通过 10 / 不通过 0 / 未采集 0</span></h3>
+    <table><thead><tr><th>题号</th><th>分类</th><th>测试问题</th><th>判定</th><th>耗时</th><th>字数</th><th></th></tr></thead><tbody id="caseRows"></tbody></table>
+  </div>
+</section>
+
+<section class="view" id="v-report">
+  <h1>报告中心</h1><p class="sub">三份报告版本 · 还原版验证渲染、真采集版验证链路、重判版为当前结论</p>
+  <div class="card" id="reportList">
+    <div class="muted">加载中…</div>
+  </div>
+  <div class="card">
+    <h3>版本对照：同一批题，答案在变</h3>
+    <table><thead><tr><th>题号</th><th>原报告字数</th><th>真采集字数</th><th>差异</th></tr></thead><tbody id="diffRows"></tbody></table>
+    <p class="hint" style="margin-top:12px">说明：被测助手输出不稳定，旧判定会随答案变化失效。判定必须基于当轮答案，不能跨轮沿用。</p>
+  </div>
+</section>
+
+<section class="view" id="v-profile">
+  <h1>Profile 管理</h1><p class="sub">Profile 是唯一口径来源 · 换用例集即换 profile，脚本不动</p>
+  <div class="prof-grid" id="profileGrid">
+    <div class="prof">
+      <div class="nm">ontoqa-smoke-binary <span class="badge b-info">binary</span> <span class="sp" style="flex:1"></span><button class="btn ghost" style="padding:5px 11px;font-size:11.5px" onclick="editProf('binary')">编辑</button></div>
+      <div class="desc">冒烟测试二元判定。通过 / 不通过 / 未采集，只看题面问到的范围。</div>
+      <div class="hint">version v1 · 10 条用例在用</div>
+      <table style="margin-top:12px"><tbody>
+        <tr><td>判定模式</td><td class="mono">binary</td></tr>
+        <tr><td>分组</td><td class="mono">category</td></tr>
+        <tr><td>展示字段</td><td class="mono">qid / cat / orig / question / expected / verdict / reason / answer</td></tr>
+      </tbody></table>
+    </div>
+    <div class="prof">
+      <div class="nm">customer-faq-v5 <span class="badge b-purple">score</span> <span style="flex:1"></span><button class="btn ghost" style="padding:5px 11px;font-size:11.5px" onclick="editProf('score')">编辑</button></div>
+      <div class="desc">客服 FAQ 五维打分：覆盖 45 / 事实 25 / 对客 20 / 合规 10 / 额外 0~−10。阈值 85 / 70。</div>
+      <div class="hint">version v5 · 175 题历史 · 当前 score 分支未接入</div>
+      <table style="margin-top:12px"><tbody>
+        <tr><td>判定模式</td><td class="mono">score</td></tr>
+        <tr><td>维度</td><td class="mono">cover / fact / view / comp / extra</td></tr>
+        <tr><td>阈值</td><td class="mono">pass 85 / conditional 70</td></tr>
+      </tbody></table>
+    </div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <h3>版本冻结</h3>
+    <p class="muted" style="margin:0">task.json 记录 profile 名称、版本与文件 sha256。profile 随时可调，但老任务永远按当时口径复现。本次 sha256 前缀 <span class="mono">4da5a32af3e1</span>。</p>
+    <div class="note">更新 profile 走「新建版本」而非覆盖：改完提升 version，老任务仍绑定旧版 sha256，报告可复现；新任务才用新版本。</div>
+  </div>
+</section>
+
+<div class="mask" id="profMask">
+  <div class="modal">
+    <span class="x" onclick="closeProf()">×</span>
+    <h3 id="pmTitle">编辑 Profile</h3>
+    <div class="hint" id="pmSub">修改后提升版本号，不覆盖历史版本</div>
+    <div class="ver" id="pmVer"></div>
+    <div class="form-grid">
+      <div class="fld"><label>名称（英文短名）</label><input id="pmName"></div>
+      <div class="fld"><label>版本号</label><input id="pmVersion"></div>
+    </div>
+    <div class="fld"><label>场景</label><input id="pmScene"></div>
+    <div class="fld"><label>判定原则（注入给判读者的口径）</label><textarea id="pmPrinciple"></textarea></div>
+    <div class="fld" id="pmDimsBox"><label>判定维度（key / 名称 / 满分）</label><div id="pmDims"></div></div>
+    <div class="fld"><label>判定阈值（score 模式）</label><input id="pmThreshold" placeholder="pass: 85 · conditional: 70"></div>
+    <div class="note">保存将生成新版本（v+1），并重新计算 sha256。当前已有任务不受影响。</div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <button class="btn" onclick="saveProf()">保存为新版本</button>
+      <button class="btn ghost" onclick="closeProf()">取消</button>
+      <span class="hint" id="pmMsg"></span>
+    </div>
+  </div>
+</div>
+
+<section class="view" id="v-new">
+  <h1>新建任务</h1><p class="sub">两种流程 · 表单展示接口入参，原型阶段不提交</p>
+  <div class="seg">
+    <button id="seg-run" class="on" onclick="setMode('run')"><b>① 仅执行测试</b><span>用例集 + 被测 web cURL → 采集 → 判定 → 报告</span></button>
+    <button id="seg-exp" onclick="setMode('exp')"><b>② 取数拓展后执行</b><span>再加取数 web cURL → 生成用例 → 合并 → 执行</span></button>
+  </div>
+  <div class="card">
+    <div class="form-grid">
+      <div><label>任务名称</label><input id="ntTitle" placeholder="任务名称"></div>
+      <div><label>Profile</label><select id="ntProfile"></select></div>
+      <div class="fld"><label>被测 web cURL（建会话 + 发消息）</label><textarea id="ntCurl" placeholder="粘贴 cURL；Cookie 走 QA_COOKIE，不落盘"></textarea></div>
+      <div class="fld"><label>测试用例集</label><textarea id="ntCases" placeholder="runs/<task_id>/cases.json 或 JSON 数组"></textarea></div>
+      <div id="f-src" class="fld" style="display:none"><label>取数 web cURL（拓展流程专用）</label><textarea id="ntSourceCurl" placeholder="POST K3Cloud ExecuteBillQuery；Cookie 走 K3_COOKIE"></textarea></div>
+      <div id="f-exp" class="fld" style="display:none"><label>拓展配置（JSON）</label><textarea id="ntExpansion" placeholder='{"target_count":50,"filter_field_confirmed":false,"require_review":true,"templates":[]}'></textarea></div>
+    </div>
+    <div class="fld"><label>执行参数（JSON）</label><input id="ntExecution" value='{"gap_seconds":15,"fail_limit":3,"probe_interval":60}'></div>
+    <div style="display:flex;gap:10px;align-items:center"><button class="btn" onclick="createTask()">创建任务</button><span class="hint" id="ntMsg">提交到 POST /tasks</span></div>
+  </div>
+  <div class="card"><h3>对应接口入参 POST /tasks</h3><div class="code" id="payload"></div></div>
+</section>
+
+</main></div>
+<script id="seed" type="application/json">[]</script>
+<script>
+let DATA=JSON.parse(document.getElementById('seed').textContent);
+function go(v){
+  location.hash=v;
+  document.querySelectorAll('.view').forEach(e=>e.classList.remove('on'));
+  document.getElementById('v-'+v).classList.add('on');
+  document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));
+  window.scrollTo(0,0);
+}
+document.querySelectorAll('.nav a').forEach(a=>a.onclick=()=>go(a.dataset.v));
+const esc=s=>String(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function renderRows(data){
+  DATA=data||[];
+  document.getElementById('caseRows').innerHTML=DATA.map((d,i)=>{
+    const cls=d.verdict==='通过'?'b-pass':'b-fail';
+    return `<tr onclick="tog(${i})" style="cursor:pointer">
+      <td class="mono">${esc(d.qid)}</td><td>${esc(d.cat)}</td><td>${esc(d.prompt)}</td>
+      <td><span class="badge ${cls}">${esc(d.verdict)}</span></td>
+      <td class="mono">${d.elapsed}s</td><td class="mono">${d.anslen}</td><td class="hint">▾</td></tr>
+    <tr id="ex${i}" style="display:none"><td colspan="7" class="row-exp">
+      <div class="blk"><div class="lbl">预期要点</div>${esc(d.expected)}</div>
+      <div class="blk"><div class="lbl">判定依据</div>${esc(d.reason)}</div>
+      ${d.rejudged?`<div class="blk"><span class="badge b-info">已重判</span> <span class="hint">${esc(d.rejudged)}</span></div>`:''}
+      <div class="hint">当前判定：${esc(d.verdict)} · 采集耗时 ${d.elapsed}s · 答案 ${d.anslen} 字</div>
+    </td></tr>`;
+  }).join('');
+  document.getElementById('diffRows').innerHTML=DATA.map(d=>{
+    const o=d.orig_len||0,delta=d.anslen-o;
+    const c=delta>=0?'up':'dn';
+    return `<tr><td class="mono">${esc(d.qid)}</td><td class="mono">${o}</td><td class="mono">${d.anslen}</td><td class="diff ${c}">${delta>=0?'+':''}${delta}</td></tr>`;
+  }).join('');
+}
+renderRows(DATA);
+function tog(i){const e=document.getElementById('ex'+i);e.style.display=e.style.display==='none'?'table-row':'none'}
+function val(id){const e=document.getElementById(id);return e?e.value.trim():''}
+function parseJson(text,fallback){try{return JSON.parse(text||'{}')}catch(e){return fallback}}
+function buildPayload(exp){
+  const casesText=val('ntCases');
+  let cases={format:'json',path:casesText};
+  if(casesText.startsWith('[')){try{cases={format:'json',inline:JSON.parse(casesText)}}catch(e){}}
+  const payload={
+    mode:exp?'expand_and_run':'run_only',
+    title:val('ntTitle'),
+    target:{curl_file:val('ntCurl'),cookie_env:'QA_COOKIE'},
+    cases:cases,
+    profile:val('ntProfile')||'ontoqa-smoke-binary',
+    execution:parseJson(val('ntExecution'),{gap_seconds:15,fail_limit:3,probe_interval:60}),
+    report:{include_diff:true,include_sse_events:true}
+  };
+  if(exp){
+    payload.source={curl_file:val('ntSourceCurl'),cookie_env:'K3_COOKIE',adapter:'k3cloud.json'};
+    payload.expansion=parseJson(val('ntExpansion'),{filter_field_confirmed:false,target_count:50,require_review:true,templates:[]});
+  }
+  return payload;
+}
+function setMode(m){
+  const exp=m==='exp';
+  document.getElementById('seg-run').classList.toggle('on',!exp);
+  document.getElementById('seg-exp').classList.toggle('on',exp);
+  document.getElementById('f-src').style.display=exp?'block':'none';
+  document.getElementById('f-exp').style.display=exp?'block':'none';
+  document.getElementById('payload').textContent=JSON.stringify(buildPayload(exp),null,2);
+}
+setMode('run');
+if(['dash','tasks','report','profile','new'].includes(location.hash.slice(1))) go(location.hash.slice(1));
+
+const PROF={
+  binary:{name:'ontoqa-smoke-binary',version:'v1',scene:'ontoqa 金蝶数仓冒烟测试',
+    principle:'先读题面定范围，只看回答该范围的部分；答了题面没问的不算缺陷。',
+    dims:[['pass','通过','—'],['fail','不通过','—'],['not_collected','未采集','—']],
+    threshold:'binary：通过 / 不通过 / 未采集',
+    history:[['v1','2026-11-30','当前 · 10 条用例在用','4da5a32af3e1']]},
+  score:{name:'customer-faq-v5',version:'v5',scene:'盛马客服 FAQ',
+    principle:'先读题面确定实际问了什么，只看基准中回答该范围所需的部分。无依据补充才扣。',
+    dims:[['cover','覆盖 cover','45'],['fact','事实 fact','25'],['view','对客 view','20'],['comp','合规 comp','10'],['extra','额外 extra','0~−10']],
+    threshold:'pass: 85 · conditional: 70',
+    history:[['v5','2026-10-28','当前 · 175 题','—'],['v4','2026-10-20','机械评分，已废弃','—']]}
+};
+let curKey='binary';
+function openProf(k){
+  curKey=k;const p=PROF[k];
+  document.getElementById('pmTitle').textContent='编辑 Profile · '+p.name;
+  document.getElementById('pmName').value=p.name;
+  document.getElementById('pmVersion').value=nextVer(p.version);
+  document.getElementById('pmScene').value=p.scene;
+  document.getElementById('pmPrinciple').value=p.principle;
+  document.getElementById('pmThreshold').value=p.threshold;
+  document.getElementById('pmDims').innerHTML=p.dims.map((d,i)=>
+    `<div class="dimrow"><input value="${esc(d[0])}" data-d="0" data-i="${i}" placeholder="key"><input value="${esc(d[1])}" data-d="1" data-i="${i}" placeholder="名称"><input value="${esc(d[2])}" data-d="2" data-i="${i}" placeholder="满分"></div>`).join('');
+  renderVer();
+  document.getElementById('pmMsg').textContent='';
+  document.getElementById('profMask').classList.add('on');
+}
+function editProf(k){openProf(k)}
+function closeProf(){document.getElementById('profMask').classList.remove('on')}
+function nextVer(v){const m=String(v).match(/v(\d+)/);return 'v'+((m?+m[1]:0)+1)}
+function renderVer(){
+  const p=PROF[curKey];
+  document.getElementById('pmVer').innerHTML='<span class="hint">版本历史：</span>'+p.history.map(h=>
+    `<span class="v ${h[0]===p.version?'cur':''}" title="${esc(h[2])}">${esc(h[0])} · ${esc(h[1])}</span>`).join('');
+}
+function saveProf(){
+  const p=PROF[curKey];
+  const nv=document.getElementById('pmVersion').value.trim();
+  p.name=document.getElementById('pmName').value.trim();
+  p.scene=document.getElementById('pmScene').value.trim();
+  p.principle=document.getElementById('pmPrinciple').value.trim();
+  p.threshold=document.getElementById('pmThreshold').value.trim();
+  p.dims=[...document.querySelectorAll('#pmDims .dimrow')].map(row=>
+    [0,1,2].map(i=>row.querySelector(`[data-d="${i}"]`).value.trim()));
+  p.version=nv;
+  const sha=Math.random().toString(16).slice(2,14);
+  p.history.unshift([nv,'2026-11-30','当前 · 新版本',sha]);
+  renderVer();
+  document.getElementById('pmMsg').textContent='已保存 '+nv+' · sha256 '+sha+'（老任务仍用旧版）';
+}
+async function api(path,opts){
+  const r=await fetch(path,Object.assign({headers:{'Content-Type':'application/json'}},opts||{}));
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error||('HTTP '+r.status));
+  return j;
+}
+function stateBadge(s){
+  const map={DONE:'b-pass',WAIT_CONFIRM:'b-wait',PAUSED:'b-wait',FAILED:'b-fail',CANCELLED:'b-fail'};
+  return `<span class="badge ${map[s]||'b-info'}">${esc(s)}</span>`;
+}
+function renderRecent(tasks){
+  const el=document.getElementById('recentRows');if(!el)return;
+  el.innerHTML=tasks.map(t=>`<tr><td><b>${esc(t.title)}</b><div class="hint mono">task_id: ${esc(t.task_id)}</div></td>
+    <td>${t.mode==='expand_and_run'?'拓展后执行':'仅执行'}</td>
+    <td><span class="badge b-info">${esc(t.profile)}</span></td>
+    <td>${stateBadge(t.state)}</td><td class="mono">${t.passed}/${t.case_count}</td>
+    <td class="muted">${esc(t.created_at)}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">暂无任务</td></tr>';
+  const ns=document.querySelectorAll('#v-dash .stat .n');
+  if(ns.length>=4){ns[0].textContent=tasks.length;ns[1].textContent=tasks.length?(Math.round(tasks[0].passed/Math.max(tasks[0].case_count,1)*100)+'%'):'—';ns[2].textContent=tasks[0]?tasks[0].case_count:0}
+}
+function renderReports(tasks){
+  const el=document.getElementById('reportList');if(!el)return;
+  el.innerHTML=tasks.filter(t=>t.state==='DONE').map(t=>`<div class="rpt"><div class="ic">▤</div>
+    <div class="info"><b>${esc(t.title)}</b><div>${esc(t.profile)} · ${t.passed}/${t.case_count}</div></div>
+    <a class="btn ghost" href="/tasks/${encodeURIComponent(t.task_id)}/report" target="_blank">打开</a></div>`).join('')||'<div class="muted">暂无完成报告</div>';
+}
+function renderProfileCards(list){
+  const el=document.getElementById('profileGrid');if(!el)return;
+  el.innerHTML=list.map(p=>{
+    PROF[p.name]={name:p.name,version:p.version||'',scene:p.scene||'',principle:p.principle||'',
+      dims:(p.dimensions||[]).map(d=>[d.key,d.name,String(d.max)+(d.min!==undefined?'~'+d.min:'')]),
+      threshold:Object.entries(p.thresholds||{}).map(([k,v])=>k+': '+v).join(' · '),
+      history:[[p.version||'v?','当前','sha '+String(p.sha256||'').slice(0,12)]]};
+    return `<div class="prof"><div class="nm">${esc(p.name)} <span class="badge ${p.verdict_mode==='binary'?'b-info':'b-purple'}">${esc(p.verdict_mode)}</span>
+      <span style="flex:1"></span><button class="btn ghost" style="padding:5px 11px;font-size:11.5px" onclick="editProf('${esc(p.name)}')">编辑</button></div>
+      <div class="desc">${esc(p.scene)}</div><div class="hint">version ${esc(p.version)} · sha ${esc(String(p.sha256||'').slice(0,12))}</div></div>`;
+  }).join('');
+  const sel=document.getElementById('ntProfile');
+  if(sel)sel.innerHTML=list.map(p=>`<option>${esc(p.name)} (${esc(p.verdict_mode)})</option>`).join('');
+}
+async function createTask(){
+  const msg=document.getElementById('ntMsg');
+  try{
+    const exp=document.getElementById('seg-exp').classList.contains('on');
+    const res=await api('/api/tasks',{method:'POST',body:JSON.stringify(buildPayload(exp))});
+    msg.textContent='已创建 '+res.task_id+' · '+res.state;
+    await boot();
+  }catch(e){msg.textContent='创建失败：'+e.message}
+}
+saveProf=async function(){
+  const p=PROF[curKey]||{name:'',version:'v1'};
+  const dims=[...document.querySelectorAll('#pmDims .dimrow')].map(row=>{
+    const get=i=>row.querySelector(`[data-d="${i}"]`).value.trim();
+    const d={key:get(0),name:get(1),max:/^-?\d+(\.\d+)?$/.test(get(2))?Number(get(2)):get(2)};
+    if(get(2).includes('~')){d.max=0;d.min=-Math.abs(Number(get(2).split('~')[1])||10)}
+    return d;
+  });
+  const thText=document.getElementById('pmThreshold').value;
+  const th={};
+  (thText.match(/[a-z_]+\s*:\s*-?\d+(\.\d+)?/gi)||[]).forEach(x=>{const [k,v]=x.split(':');th[k.trim()]=Number(v.trim())});
+  const payload={name:p.name,scene:document.getElementById('pmScene').value.trim(),
+    principle:document.getElementById('pmPrinciple').value.trim()};
+  if((p.dims||[]).length&&p.dims[0][2]!=='—'){payload.dimensions=dims;if(Object.keys(th).length)payload.thresholds=th}
+  try{
+    const res=await api('/api/profiles',{method:'POST',body:JSON.stringify(payload)});
+    document.getElementById('pmMsg').textContent='已保存 '+res.name+' · sha '+res.sha256.slice(0,12);
+    await boot();
+  }catch(e){document.getElementById('pmMsg').textContent='保存失败：'+e.message}
+};
+async function boot(){
+  try{
+    const tasks=await api('/tasks');
+    renderRecent(tasks);renderReports(tasks);
+    const profiles=await api('/api/profiles');
+    renderProfileCards(profiles);
+    if(tasks.length){
+      const rows=await api('/api/tasks/'+encodeURIComponent(tasks[0].task_id)+'/view-data');
+      if(rows&&rows.length)renderRows(rows);
+    }
+    setMode(document.getElementById('seg-exp').classList.contains('on')?'exp':'run');
+  }catch(e){console.warn('后端未连接，使用内嵌 seed 数据',e)}
+}
+window.addEventListener('DOMContentLoaded',boot);
+</script></body></html>

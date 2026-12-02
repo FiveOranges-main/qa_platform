@@ -1,0 +1,11 @@
+{
+ "profile": "ontoqa-smoke-binary",
+ "base_url": "https://chatbox.smshj.com/api/v1/workspace",
+ "assistant_ref": "kd-sales-analysis",
+ "gap_seconds": 15,
+ "fail_limit": 3,
+ "probe_interval": 60,
+ "outputs": {
+  "progress": "D:\\杂件\\智渊\\WorkBuddy\\qa_platform\\runs\\smoke10\\progress.json"
+ }
+}

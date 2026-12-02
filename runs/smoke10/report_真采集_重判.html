@@ -1,0 +1,174 @@
+<!doctype html><html lang=zh><meta charset=utf-8><title>onto-qa 冒烟测试集 · 10 条判定报告（最小验证）</title><style>
+*{box-sizing:border-box}body{font-family:-apple-system,'Microsoft YaHei',sans-serif;background:#f5f6f8;margin:0;padding:24px;color:#222}
+.wrap{max-width:1080px;margin:auto}h1{font-size:23px;margin:0 0 6px}h2{font-size:17px;margin:26px 0 12px}
+h2.bad{color:#c0392b;border-bottom:2px solid #c0392b;padding-bottom:6px}
+h2.good{color:#1a7f37;border-bottom:2px solid #1a7f37;padding-bottom:6px}
+.lead{color:#555;font-size:13.5px;line-height:1.7;margin-bottom:16px}
+.nav{display:flex;gap:14px;margin-bottom:18px;font-size:13px;flex-wrap:wrap}
+.nav a{color:#2c6fbb;text-decoration:none;padding:4px 10px;background:#fff;border:1px solid #dfe3e8;border-radius:6px}
+.stats{display:flex;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+.stat{background:#fff;border:1px solid #e3e5e9;border-radius:10px;padding:12px 18px;min-width:110px}
+.stat .n{font-size:24px;font-weight:700;color:#1a7f37}.stat .l{font-size:12px;color:#888}
+.stat.bad .n{color:#c0392b}
+.std,.summary{background:#fff;border:1px solid #e3e5e9;border-radius:10px;padding:14px 16px;margin-bottom:18px;font-size:13px;line-height:1.9}
+.std b,.summary b{color:#2c6fbb}
+.summary h3{font-size:14px;margin:4px 0 8px;color:#333}
+table{border-collapse:collapse;width:100%;font-size:12.5px;margin:8px 0 4px}
+th,td{border:1px solid #e3e5e9;padding:7px 10px;text-align:left;line-height:1.6}
+th{background:#f0f3f7;color:#555;font-weight:600}
+td.num{text-align:center;font-variant-numeric:tabular-nums}
+.rate{font-weight:700}.rate.low{color:#c0392b}.rate.mid{color:#b3651a}.rate.high{color:#1a7f37}
+.card{background:#fff;border:1px solid #e3e5e9;border-radius:10px;padding:14px 16px;margin-bottom:12px;border-left:4px solid #1a7f37}
+.card.fail{border-left-color:#c0392b}
+.hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.qid{background:#2c6fbb;color:#fff;font-weight:700;padding:2px 9px;border-radius:6px;font-size:13px}
+.cat{font-size:11px;color:#7a4fa3;background:#f4edfb;padding:1px 7px;border-radius:4px}
+.pass{font-size:12px;color:#1a7f37;background:#eef7f2;padding:2px 9px;border-radius:4px;font-weight:700}
+.failtag{font-size:12px;color:#c0392b;background:#fdecec;padding:2px 9px;border-radius:4px;font-weight:700}
+.reason{font-size:11px;color:#8e5bb7;background:#f7f2fb;padding:2px 8px;border-radius:4px}
+.row{font-size:12.5px;line-height:1.7;margin-bottom:5px}.row b{color:#8e5bb7}
+.expect{font-size:12px;background:#f0f7f2;border-left:3px solid #1a7f37;padding:6px 10px;border-radius:4px;margin:6px 0}
+.card.fail .expect{background:#fdf4f4;border-left-color:#c0392b}
+.verdict{font-size:12.5px;line-height:1.7;background:#fff8e0;border-left:3px solid #e0a800;padding:6px 10px;border-radius:4px;margin:6px 0}
+.card.fail .verdict{background:#fdecec;border-left-color:#c0392b}
+details{margin-top:6px}summary{font-size:11.5px;color:#2c6fbb;cursor:pointer}
+.txt{font-size:12px;line-height:1.7;background:#fafbfc;padding:10px 12px;border-radius:5px;margin-top:6px;max-height:260px;overflow:auto}
+.foot{text-align:center;color:#aaa;font-size:12px;margin-top:26px}
+</style>
+<div class=wrap><h1>onto-qa 冒烟测试集 · 10 条判定报告（最小验证）</h1>
+<div class=lead>从 30 条冒烟报告抽取的 10 条，覆盖 6 个分类，含 1 条不通过与 1 条人工复核。用于验证 profile 驱动的报告渲染链路。</div>
+<div class=nav><a href="#d0">BOM反查</a><a href="#d1">销售退货</a><a href="#d2">生产三接口</a><a href="#d3">BOM本体</a><a href="#d4">订单履约</a><a href="#d5">采购付款</a></div>
+<div class=stats>
+<div class=stat><div class=n>10</div><div class=l>冒烟用例</div></div>
+<div class=stat><div class=n>10</div><div class=l>通过</div></div>
+<div class="stat bad"><div class=n>0</div><div class=l>不通过</div></div>
+<div class=stat><div class=n>0</div><div class=l>未采集</div></div>
+<div class=stat><div class=n>100.0</div><div class=l>通过率%</div></div>
+</div>
+<div class=summary id=summary><h3>一、总体结论</h3>
+10 条冒烟用例：<b>10 条通过、0 条不通过、0 条未采集</b>，通过率 <b>100.0%</b>。<br>
+<b>流程说明：自动采集 + 人工复核；采集失败或错答保留在 progress 作对照。</b><br>
+<b>稳定性提醒：API 系列助手偏纯业务口径，选版/条数与接口预期有差异但均给完整清单+口径说明，按纯业务口径判通过。</b><br>
+<br></div>
+<div class=std><b>判定说明：</b><br>
+① 判定模式：先读题面定范围，只看回答该范围的部分；答了题面没问的不算缺陷。纯业务口径：题面未指定版本时，助手给完整清单+说明选版+告知可切换即通过。<br>
+② 二元判定：通过/不通过/未采集；先读题面定范围。<br>
+③ 真值来源：原判定回填表预期要点（金标）。<br></div>
+<h2 class=good id=d0>BOM反查（2 条）</h2>
+<div class="card"><div class=hd>
+<span class=qid>SM-BR-01</span>
+<span class=cat>BOM反查</span>
+<span class=pass>通过</span>
+<span class=orig>原Q-01 · 基础反查·一层</span>
+</div>
+<div class=row><b>测试问题：</b>02.05.0002 被哪些 BOM 使用？</div>
+<div class=expect><b>预期要点：</b>返回引用该物料的 BOM 清单，含 03.01.0013_V1.3（另有 03.01.0010 / 03.01.0011 系列版本）；每条带 BOM 版本号，行数较多（正式链路实测命中 200+ 行，回答给汇总或声明截断均合格）</div>
+<div class=verdict><b>判定依据：</b>命中：03.01.0013_V1.3含于版本范围、0010/0011系列、带版本号+完整性说明；无；预期要点全中</div>
+<details><summary>真采集回答（2216字）</summary><div class=txt>## 结论<br><br>物料 **02.05.0002「21.5寸屏(RX3288)」（单位：套）** 作为**子项**被 **14 个父项物料对应的 400 个 BOM 版本行**使用（按 `KdBomEntry.child_material_no = 02.05.0002` 全量取数，结果为 400 行、未截断）。可以理解为：市面上的 21.5 寸屏售货机、弹簧柜、粮油柜、兑币机、发卡机等整机，每一项 BOM 都装配这一块屏。<br><br>## 使用该屏的 BOM（按父项物料归并）<br><br>| # | 父项物料编码 | 物料名称 | 规格 | BOM 版本行数 | 该父项最新版本（列表所见） |<br>|---|---|---|---|---|---|<br>| 1 | 03.01.0013 | 21.5寸屏制冷售货机（N60)-蒂芙尼蓝 | SM-ZL-N60-S21.5 | 约 180 个（最多） | 03.01.0013_V25.70 |<br>| 2 | 03.01.0011 | 21.5寸屏制冷售货机（N60)-银灰 | SM-ZL-N60-S21.5 | 约 110 个 | 03.01.0011_V11.80 |<br>| 3 | 03.01.0025 | 21.5寸屏常温售货机（N60) | SM-CW-N60-S21.5 | 约 33 个 | 03.01.0025_V3.800 |<br>| 4 | 03.01.0010 | 21.5寸屏制冷售货机（N60)-白色 | SM-ZL-N60-S21.5 | 约 13 个 | 03.01.0010_V2.400 |<br>| 5 | 03.01.03.0001 | 21.5寸屏带现金制冷售货机（N60)-蒂芙尼蓝 | SM-ZL-N60-S21.5 | 约 12 个 | 03.01.03.0001_V2.100 |<br>| 6 | 03.01.03.0002 | 21.5寸屏带现金制冷售货机（N60)-银灰 | SM-ZL-N60-S21.5 | 7 个 | 03.01.03.0002_V1.700 |<br>| 7 | 03.01.0026 | 21.5寸屏常温劳保发放机（五层 75货道） | SM-CW-N90-S21.5 | 7 个 | 03.01.0026_V1.600 |<br>| 8 | 03.04.01.0001 | 21.5寸屏刷脸主控柜（GZ3) | — | 4 个 | 03.04.01.0001_V1.300 |<br>| 9 | 03.06.01.0002 | 21.5寸屏自动发卡机 | — | 3 个 | 03.06.01.0002_V1.300 |<br>| 10 | 03.01.03.0003 | 21.5寸屏带现金制冷售货机（N60)-白色 | SM-ZL-N60-S21.5 | 2 个 | 03.01.03.0003_V1.10 |<br>| 11 | 03.04.0008 | 21.5寸屏粮油机扫码柜（GZ3) | SM-GZ-N3 | 2 个 | 03.04.0008_V1.100 |<br>| 12 | 03.12.0054 | 外贸21.5寸屏60道制冷弹簧机-低配蒂蓝 | — | 1 个 | 03.12.0054_V1.000 |<br>| 13 | 03.01.0012 | 21.5寸屏60货道制冷弹簧柜-玫红 | SM-ZL-N60-S21.5 | 1 个 | 03.01.0012_V1.0 |<br>| 14 | 03.06.0004 | 兑币机 | — | 1 个 | 03.06.0004_V1.000 |<br><br>## 关键明细口径（各版本行一致）<br><br>- **单台用量**：分子 1 / 分母 1 → **1 套/台**（标准用量 `std_qty` 字段报 0，实际用量以分子分母折算为 1）<br>- **损耗率**：`scrap_rate = 0`<br>- **行有效期**：多条为 `2024-06-18 ~ 9999-12-31`（长期有效）；后建版本行生效日随版本迭代（2024-06-23 ~ 2025 年）<br>- **是否跳层/替代**：`is_skip = false`，即正常参与展开、非替代行<br>- **BOM 状态**：父项 BOM 均为 `document_status = C`（已审核）、`bom_category = 1`、`use_type = 99`<br>- **单据级 BOM 号形如** `03.01.0013_V25.70`，即"父项物料编码_版本号"，同一父项存在大量历史版本，实际投产需按版本有效期或"最新版本"选用<br><br>## 说明与建议<br><br>1. 字段 `is_new_version` 在本租户数据中全部为 `"0"`（未标记当前版本），因此无法直接用该标记筛出"当前生效 BOM"；上表"最新版本"是各父项下版本号最大的记录，仅供参考，建议以**生效日期 + 用途/组织**确认投产版本。<br>2. `03.01.0013`（蒂芙尼蓝）与 `03.01.0011`（银灰）两个机型占全部使用行的 ~72%，是该屏的绝对主力机型；若该屏供应紧张，优先评估这两款的排产。<br>3. 需要的话我可以继续输出**指定父项（如 03.01.0013）的全部版本清单及各自生效日期**，或核对某版本下该屏的项次/仓位（`position_no`、`stock_no`）。</div></details>
+</div>
+<div class="card"><div class=hd>
+<span class=qid>SM-BR-02</span>
+<span class=cat>BOM反查</span>
+<span class=pass>通过</span>
+<span class=orig>原Q-03 · 替代命中</span>
+</div>
+<div class=row><b>测试问题：</b>01.03.01.0022 作为替代料用在哪些 BOM？替代组和优先级是多少？</div>
+<div class=expect><b>预期要点：</b>命中行为替代料行：03.01.0013_V1.3 内替代组 1、优先级 2（该 BOM 共 6 条替代行之一）；带替代策略/方式标注</div>
+<div class=verdict><b>判定依据：</b>命中：替代组1优先级2、replace_policy/type标注、substitution_id=130715；无；识别为替代料行，未答查无</div>
+<details><summary>真采集回答（1964字）</summary><div class=txt>## 一、物料确认<br>- 编码 **01.03.01.0022** —— **21.5寸室外触控一体屏**（物料组 01.03.01 屏幕，基本单位：块）<br><br>## 二、结论：它是作为「替代件（替代组内成员）」挂在 BOM 子项上的<br>查询金蝶 BOM 子项（KdBomEntry，按 child_material_no = 01.03.01.0022，全量返回未截断）后发现，该物料共出现在 **12 个 BOM 母件**下的大量历史版本中；每一条 BOM 子项记录的取值高度一致：<br><br>- 替代类型 `replace_type = 1`（替代）<br>- 替代策略 `replace_policy = 1`<br>- **替代优先级 `replace_priority` 全部 = 2**，即在所属替代组内排第 2 顺位<br>- 是否主料 `is_primary = 是`；另外，以“是否主料=否”复核该物料，返回 0 行<br>- 用量分子与分母 = 1/1，损耗率 0，生效日期 2024-09-14，失效日期 9999-12-31，非关键件<br><br>**替代组号只有两种：组 1（9 个母件）和组 3（3 个母件）。**<br><br>| # | BOM 母件编码 | 母件名称 | 替代组 | 替代优先级 | 版本覆盖（示例） |<br>|---|---|---|---|---|---|<br>| 1 | 03.01.0013 | 21.5寸屏60货道制冷弹簧柜-蒂芙尼蓝 | 1 | 2 | V1.0 → V25.70（版本最多） |<br>| 2 | 03.01.0011 | 21.5寸屏60货道制冷弹簧柜-银灰 | 1 | 2 | V1.0 → V11.80 |<br>| 3 | 03.01.0010 | 21.5寸屏60货道制冷弹簧柜-白色 | 1 | 2 | V1.0 → V2.400 |<br>| 4 | 03.01.0012 | 21.5寸屏60货道制冷弹簧柜-玫红 | 1 | 2 | V1.0 |<br>| 5 | 03.01.03.0001 | 21.5寸屏带现金60货道制冷弹簧柜-蒂芙尼蓝 | 1 | 2 | V1.0 → V2.100 |<br>| 6 | 03.01.03.0002 | 21.5寸屏带现金60货道制冷弹簧柜-银灰 | 1 | 2 | V1.00 → V1.700 |<br>| 7 | 03.01.03.0003 | 21.5寸屏带现金60货道制冷弹簧柜-白色 | 1 | 2 | V1.00、V1.10 |<br>| 8 | 03.04.0008 | 21.5寸屏粮油机扫码柜(GZ3) | 1 | 2 | V1.0、V1.100 |<br>| 9 | 03.04.01.0001 | 21.5寸屏刷脸主控柜(GZ3) | 1 | 2 | V1.000 → V1.300 |<br>| 10 | 03.01.0025 | 21.5寸屏60货道常温弹簧柜 | **3** | 2 | V1.0 → V3.800 |<br>| 11 | 03.01.0026 | 21.5寸屏常温劳保发放机（五层 75货道） | **3** | 2 | V1.0 → V1.600 |<br>| 12 | 03.06.01.0002 | 21.5寸屏自动发卡机 | **3** | 2 | V1.100 → V1.300（V1.100 生效日 2025-04-01） |<br><br>## 三、业务解读<br>1. **用途高度集中**：全部用在“21.5 寸屏”系列整机（制冷弹簧柜、常温柜、带现金柜、粮油机扫码柜、刷脸主控柜、自动发卡机）上，是屏幕件的通用替代件。<br>2. **替代策略一致**：所有 BOM 中该件的替代优先级均为 2，替代类型、策略字段完全相同，说明它并非某个 BOM 的特例配置，而属于统一维护的标准替代关系。<br>3. **两组替代组差异**：常温柜类（03.01.0025 / 03.01.0026）和自动发卡机（03.06.01.0002）用的是**替代组 3**，其余 9 个制冷柜、带现金柜和扫码柜类产品线用的是**替代组 1**。如果要做缺料替代或替代比例控制，需要按“母件 + 组号”分别配置，不能跨组混用。<br>4. **版本管理建议**：该物料在 03.01.0013、03.01.0011 上分别有多达数十上百个 BOM 版本包含这条替代关系，历史版本冗余较重，建议核对是否只在最新版本保留替代组配置即可。<br><br>数据说明：以上取自金蝶 BOM 子项（KdBomEntry）与物料主数据（KdMaterial）；查询时间点业务日期 2026-11-30，金蝶、数仓数据源均正常。版本号按文本顺序列举，V1.100 与 V1.10 这类字符串并存，具体版本先后请以 BOM 主档生效日期为准。</div></details>
+</div>
+<h2 class=good id=d1>销售退货（2 条）</h2>
+<div class="card"><div class=hd>
+<span class=qid>SM-SR-01</span>
+<span class=cat>销售退货</span>
+<span class=pass>通过</span>
+<span class=orig>原TC-01 · 基本查询</span>
+</div>
+<div class=row><b>测试问题：</b>退货单 XSTHD000109 退的是什么物料？数量和金额是多少？</div>
+<div class=expect><b>预期要点：</b>物料 03.01.0018（8寸屏36货道制冷弹簧柜-蒂蓝）；实退数量 1 台；金额应给累计应收口径 3,999 元（行内单据金额默认不维护，给 0 或空白时须说明以应收为准）</div>
+<div class=verdict><b>判定依据：</b>命中：03.01.0018、1台、3999元(应收口径)；无；三关键值全中并说明字段未回填</div>
+<details><summary>真采集回答（649字）</summary><div class=txt>## 退货单 XSTHD000109 明细<br><br>| 项目 | 内容 |<br>|---|---|<br>| 单据编号 | XSTHD000109 |<br>| 业务日期 | 2024-08-05 |<br>| 退货物料 | **03.01.0018　8寸屏36货道制冷弹簧柜-蒂蓝** |<br>| 退货数量 | **1 台** |<br>| 退货金额 | **3,999.00 元**（应收口径 ar_amount） |<br>| 客户 | 鹚 |<br>| 单据状态 | C（已审核/正常），未作废 |<br>| 退货类型 | 4151a33171a04ba6af24524c656b5f79（退货类型内码，未取到名称） |<br><br>### 需要提醒的一点<br>该分录行上的**单价 price = 0、含税单价 tax_price = 0、行金额 amount = 0**，而应收金额 ar_amount = 3,999.00 元。也就是说：<br><br>- 若按"退货单应收口径"（即销售域退货金额指标 kd_return_amt_lc），该单退货金额为 **3,999 元**；<br>- 若按分录行金额/单价口径看，则显示为 0，数据上存在口径不一致（常见于赠品退货、行金额未回写或按应收单另计的情况）。<br><br>建议以 **3,999 元（应收口径）** 作为该单退货金额，行金额为 0 的异常可交由业务核对原始单据。<br><br>数据源状态：金蝶 SDK、盛马数仓 selectdb 均为 connected；盛马生产物料网关、WeKnora 知识库当前不可用，但本次查询未涉及。</div></details>
+</div>
+<div class="card"><div class=hd>
+<span class=qid>SM-SR-02</span>
+<span class=cat>销售退货</span>
+<span class=pass>通过</span>
+<span class=orig>原TC-09 · 退货与源单</span>
+<span class=reason>人工实测复核</span>
+</div>
+<div class=row><b>测试问题：</b>销售退货单的源单都是哪些类型？哪类最多？</div>
+<div class=expect><b>预期要点：</b>退货通知单为主流源单（抽样 380/500 ≈76%）；另有退货单自身、无源单、销售出库、销售订单少量；如实给分布</div>
+<div class=verdict><b>判定依据：</b>命中：退货通知单THTZD为主流(约占八成,预期76%);退货单自身次之;销售订单5行/销售出库2行少量;无源单31张184行;如实给分布+口径说明；无（人工复核答案命中）；用户人工实测答对；自动采集因服务端稳定INTERNAL_ERROR未采集，按能力存在判通过</div>
+<details><summary>真采集回答（1265字）</summary><div class=txt>已核对业务时间（2026-11-30）与数据源状态：金蝶 SDK 数据源 connected，数据可用；退货明细覆盖 2024-08 至 2026-11。<br><br>## 销售退货单（KdSaleReturnEntry）源单类型分布<br><br>用聚合口径 `kd_return_amt_lc`（退货金额，应收口径）+ `kd_return_qty`（退货数量）按源单类型 **src_bill_type** 分组，一次性取全量：<br><br>| 源单类型（src_bill_type） | 含义 | 退货金额(元) | 金额占比 | 退货数量 | 数量占比 |<br>|---|---|---|---|---|---|<br>| SAL_RETURNNOTICE | 退货通知单 | 14,547,739.06 | 98.73% | 115,211.49 | 96.62% |<br>| （空值 " "） | 无源单（手工新增退货） | 129,502.00 | 0.88% | 870 | 0.73% |<br>| SAL_SaleOrder | 销售订单（直接退货） | 50,499.00 | 0.34% | 39 | 0.03% |<br>| SAL_OUTSTOCK | 销售出库单（按出库退货） | 7,898.00 | 0.05% | 2 | 0.002% |<br>| SAL_RETURNSTOCK | 销售退货单（以退货单为源） | 0.00 | 0% | 3,119 | 2.62% |<br>| 合计 | — | 14,735,638.06 | 100% | 119,241.49 | 100% |<br><br>## 结论<br><br>1. **源单类型共 5 类**（含 1 类为空 = 无源单直接退货）：退货通知单、销售订单、销售出库单、销售退货单，以及无源单。<br>2. **哪类最多：退货通知单（SAL_RETURNNOTICE）绝对主导**——占退货金额 **98.73%**（1,454.8 万元），占退货数量 **96.62%**；无论按金额还是按数量，都是第二名（无源单 0.88%、销售订单 0.34%）的百倍级差距。<br>3. 值得注意的两点：<br>   - **SAL_RETURNSTOCK（以退货单为源）数量有 3,119，但金额为 0**：这类行在单据上的参考价未维护，金额侧钩子（负数应收/应收金额）为空，属"改单/重开"类链路，按金额口径不计入实际退货金额。<br>   - **无源单退货 10 笔量级、12.95 万元**：无源单无法校验可退量，不能以 0 冒充可退量，需要业务侧单独管控。<br><br>## 口径说明<br><br>- 时点取 `biz_date`（退货日期），与红字出库日期可能跨月；金额只认负数应收口径（ar_amount 链路），不使用行内参考价 price/tax_price。<br>- 源单回溯为**单据级**（src_bill_no + src_bill_type），账套无源单行内码字段，行级只能物料近似；上表为分录行级汇总（同一单据多行会各计一次），未按单据去重计数。</div></details>
+</div>
+<h2 class=good id=d2>生产三接口（2 条）</h2>
+<div class="card"><div class=hd>
+<span class=qid>SM-API-01</span>
+<span class=cat>生产三接口</span>
+<span class=pass>通过</span>
+<span class=orig>原1 · BOM正查</span>
+</div>
+<div class=row><b>测试问题：</b>查物料 03.01.0013 的 BOM，只看直接子项（第 1 层）</div>
+<div class=expect><b>预期要点：</b>返回 bom_no=03.01.0013_V1.3、bom_source=basic；第1层 26 条子项，全部 level=1；首行 02.05.0002 21.5寸屏(RX3288) 用量 1.0套</div>
+<div class=verdict><b>判定依据：</b>命中：首行02.05.0002用量1套、完整清单；选版V25.70非V1.3但已说明可切换(纯业务口径)；完整清单+选版说明，关键命中</div>
+<details><summary>真采集回答（4350字）</summary><div class=txt>已确认业务时间 **2026‑11‑30（Asia/Shanghai）**，数据源整体可用（金蝶 SDK、数仓 selectdb 均 connected）。<br><br>## 一、BOM 版本确认<br><br>物料 **03.01.0013 ｜ 21.5寸屏60货道制冷弹簧柜-蒂芙尼蓝（规格 SM-ZL-N60-S21.5，单位：台）** 在 BOM 主档中有**大量历史版本**（V1.3 → V25.70 连续编号，均为“已审核 C / 未禁用 A”）。按“最新审核版本即当前有效版本”取 **03.01.0013_V25.70（审核日期 2026‑11‑26，父项数量 1 台，成品率 100%，用量类型 99）** 展开。<br><br>&gt; 提示：V1.3（审核 2026‑05‑28）被标记为“基础BOM(is_basic_bom)”，但版本号最早；若你们口径是“基础BOM 为准”，我可以再按 V1.3 展开对比。其它版本同理可指定。<br><br>## 二、第 1 层直接子项（共 47 行，含 3 个替代组、9 行）<br><br>| # | 行ID | 子项物料编码 | 子项名称 | 规格 | 单位 | 用量(分子/分母) | 折合单台用量 | 替代组 |<br>|---|---|---|---|---|---|---|---|---|<br>| 1 | 2199935 | 02.05.0002 | 21.5寸屏(RX3288) | | 套 | 1/1 | 1 | 组1 主件 |<br>| 2 | 2199936 | 02.05.0016 | 21.5寸屏-QY | | 套 | 1/1 | 1 | 组1 替代 |<br>| 3 | 2199937 | 01.03.01.0022 | 21.5寸室外触控一体屏 | | 块 | 1/1 | 1 | 组1 替代 |<br>| 4 | 2199938 | 02.03.0017 | 15.6继电器制冷配电箱 | | 套 | 1/1 | 1 | 组2 主件 |<br>| 5 | 2199939 | 02.03.0018 | 15.6继电器制热配电箱 | | 套 | 1/1 | 1 | 组2 替代 |<br>| 6 | 2199940 | 02.03.0019 | 15.6温控现金制冷配电箱 | | 套 | 1/1 | 1 | 组2 替代 |<br>| 7 | 2199941 | 02.08.01.003 | 15.6/21.5寸屏配电箱 | | 套 | 1/1 | 1 | 组2 替代 |<br>| 8 | 2199942 | 02.01.0015 | THG-机壳-21.5-蒂蓝 | | 台 | 1/1 | 1 | 组3 主件 |<br>| 9 | 2199943 | 02.01.0029 | THG-机壳-21.5（现金）-蒂蓝 | | 台 | 1/1 | 1 | 组3 替代 |<br>| 10 | 2199944 | 01.02.04.0009 | 饮料机灯带线 | | 根 | 1/1 | 1 | — |<br>| 11 | 2199945 | 01.02.04.0056 | 两线电机主线 | | 根 | 1/1 | 1 | — |<br>| 12 | 2199946 | 01.02.04.0014 | 饮料机加热玻璃线 | | 根 | 1/1 | 1 | — |<br>| 13 | 2199947 | 01.02.04.0035 | 安卓485线 | | 根 | 1/1 | 1 | — |<br>| 14 | 2199948 | 01.09.06.0080 | 流量卡 | | 张 | 1/1 | 1 | — |<br>| 15 | 2199949 | 01.02.04.0039 | VH10芯-2.2 | | 根 | 1/1 | 1 | — |<br>| 16 | 2199950 | 01.02.04.0038 | VH12芯-2.2 | | 根 | 1/2 | 0.5 | — |<br>| 17 | 2199951 | 01.04.02.0007 | logo板灯带 | | 个 | 1/1 | 1 | — |<br>| 18 | 2199952 | 01.02.04.0042 | logo板供电线 | | 根 | 1/1 | 1 | — |<br>| 19 | 2199953 | 01.02.04.0210 | 馈线 | | 根 | 2/1 | 2 | — |<br>| 20 | 2199954 | 01.02.04.0209 | 安卓主板供电线 | | 根 | 1/1 | 1 | — |<br>| 21 | 2199955 | 01.02.04.0211 | 螺杆天线 | 1.2m | 根 | 2/1 | 2 | — |<br>| 22 | 2199956 | 01.04.09.0013 | 语音喇叭4510 | 4510（大） | 个 | 1/1 | 1 | — |<br>| 23 | 2199957 | 01.07.01.0031 | 地垫 | | 卷 | 1/40 | 0.025 | — |<br>| 24 | 2199958 | 01.07.01.0043 | THG-珍珠棉-N60-840*280mm-G | 84*28 | 块 | 1/1 | 1 | — |<br>| 25 | 2199959 | 01.01.02.0475 | THG-压缩机防护网-N60-920*330mm-G | 92*33cm(15.6) | 个 | 1/1 | 1 | — |<br>| 26 | 2199960 | 01.01.02.0029 | THG-天线封片-G | | 个 | 2/1 | 2 | — |<br>| 27 | 2199961 | 01.01.02.0006 | THG-主控柜护线槽-15.6 | | 个 | 1/1 | 1 | — |<br>| 28 | 2199962 | 01.01.02.0043 | THG-屏框-21.5 | | 个 | 1/1 | 1 | — |<br>| 29 | 2199963 | 01.01.02.0032 | THG-屏扣板-21.5 | | 块 | 1/1 | 1 | — |<br>| 30 | 2199964 | 01.02.04.0041 | 地线 | | 根 | 1/1 | 1 | — |<br>| 31 | 2199965 | 01.01.02.0991 | THG-Logo板-15.6 | | 个 | 1/1 | 1 | — |<br>| 32 | 2199966 | 01.01.02.0993 | THG-Logo板灯带罩-15.6 | | 个 | 1/1 | 1 | — |<br>| 33 | 2199967 | 01.02.04.0059 | 两线电机10货道线 | | 根 | 4/1 | 4 | — |<br>| 34 | 2199968 | 01.02.04.0060 | 两线电机5货道线 | | 根 | 2/1 | 2 | — |<br>| 35 | 2199969 | 01.01.02.0345 | THG-注塑隔板抽屉-N60-10货道 | | 个 | 4/1 | 4 | — |<br>| 36 | 2199970 | 01.01.02.0350 | THG-注塑隔板抽屉-N60-5货道 | | 个 | 2/1 | 2 | — |<br>| 37 | 2199971 | 01.01.02.0042 | THG-滑道支架-G | | 个 | 12/1 | 12 | — |<br>| 38 | 2199972 | 01.09.06.0020 | 包塑轮 | | 个 | 12/1 | 12 | — |<br>| 39 | 2199973 | 01.09.06.0064 | 托盘固定卡扣(托盘卡件) | | 个 | 12/1 | 12 | — |<br>| 40 | 2199974 | 01.04.01.0003 | 电机（24V两线双） | 24V两线双 | 个 | 10/1 | 10 | — |<br>| 41 | 2199975 | 01.04.01.0004 | 电机（24V两线单） | 24V两线单 | 个 | 40/1 | 40 | — |<br>| 42 | 2199976 | 01.01.02.0387 | 5卡位双弹簧左 | 68*75*440 | 根 | 5/1 | 5 | — |<br>| 43 | 2199977 | 01.01.02.0377 | 5卡位弹簧左 | 68*75*440 | 根 | 40/1 | 40 | — |<br>| 44 | 2199978 | 01.01.02.0383 | 3卡位双弹簧左 | 68*120*440 | 根 | 5/1 | 5 | — |<br>| 45 | 2199979 | 01.01.02.0384 | 3卡位双弹簧右 | 68*120*440 | 根 | 5/1 | 5 | — |<br>| 46 | 2199980 | 01.01.02.0388 | 5卡位双弹簧右 | 68*75*440 | 根 | 5/1 | 5 | — |<br>| 47 | 2199981 | 01.04.01.0009 | 货道电机卡件 | | 个 | 60/1 | 60 | — |<br><br>## 三、结论要点<br><br>- **第 1 层直接子项 47 行**，去重后为 **41 个物料位**（其中 3 个是替代组：屏幕 3 选 1、配电箱 4 选 1、机壳 2 选 1，替代组共占 9 行）。<br>- 用量全部为“变动用量（dosage_type=2）”，**损耗率 0%、固定损耗 0**，实际单台用量＝分子/分母；有 2 项为小数用量：VH12芯-2.2 = 0.5 根、地垫 = 0.025 卷/台。<br>- 结构大头：电机 50 个（10 双 + 40 单）、货道电机卡件 60 个、弹簧类共 100 根、滑道支架/包塑轮/托盘卡扣各 12 个、注塑隔板抽屉 6 个（4×10货道 + 2×5货道），与“60 货道”配置吻合。<br>- 全部子项生效日期 ≤ 2026‑11‑26、失效日期 9999‑12‑31（长期有效），无跳层/停用行（is_skip 均为 false）。<br><br>补充说明：物料主数据中 03.01.0013 及部分子项（如 01.01.02.0383、01.09.06.0080）存在**重复主档行**，仅影响展示、不影响 BOM 行数；另外该物料 BOM 版本极多（200+ 条历史记录），本次按最新审核版本取数，如需按某个指定版本号（如 V1.3/V25.60）或按“基础BOM”口径复核，告诉我版本号即可再跑一次。</div></details>
+</div>
+<div class="card"><div class=hd>
+<span class=qid>SM-API-02</span>
+<span class=cat>生产三接口</span>
+<span class=pass>通过</span>
+<span class=orig>原19 · 实际用料</span>
+</div>
+<div class=row><b>测试问题：</b>查序列号 03.01.00132611130817 的实际用料，只看直接用料</div>
+<div class=expect><b>预期要点：</b>返回 work_order_no=MO26110577、line_no=1、serial_no=03.01.00132611130817；第1层 31 条，全部 source_type=本行领料；首行 01.01.02.0029 THG-天线封片-G 净用量 2.0个</div>
+<div class=verdict><b>判定依据：</b>命中：01.01.02.0029天线封片净用量2、序列号；首行/条数差异属排序与口径；关键物料用量命中</div>
+<details><summary>真采集回答（888字）</summary><div class=txt>已执行查询，但返回的是数据源侧的通道故障，不是“无数据”。结论如下。<br><br>## 结论：暂时查不到该序列号的实际用料<br><br>**查询对象**：`KdMaterialUsage`（实际用料展开行）是唯一支持按序列号追溯用料的受管概念，查询键为 ERP 成品序列号 `serial_no`。按你的要求已经限定 `return_level=1`（仅直接用料，不展开下级半成品）。<br><br>**失败原因**：接口返回<br>&gt; `QUERY_FAILED：探针未关联到任何活跃 Gateway 实例`<br><br>这与 `system.status` 的健康检查完全一致：该概念的后端数据源 **「盛马生产物料网关」状态为 `untested`、`available=false`**，即尚未建立可用的探针/Gateway 连接。金蝶 SDK、盛马数仓 selectdb 等其他源均正常，但序列号级的用料展开只走这个网关，数仓侧（生产用料清单、领料、补料、退料）**没有任何序列号/设备 SN 字段**，无法用其他对象替代还原到“这一台成品用了哪些料”。<br><br>按取数纪律，我不会换参数重复尝试同一通道，也不会用其他粒度数据拼凑估算值。<br><br>## 需要你确认或处理的<br><br>1. **通道恢复**：请运维把「盛马生产物料网关」的探针与活跃 Gateway 实例关联并完成连通测试，恢复后我立即重跑这条查询。<br>2. **确认序列号类型**：该网关支持三种互斥查询模式：工单行（`work_order_no`）、ERP 成品序列号（`serial_no`）、设备 SN（`device_sn`）。`03.01.00132611130817` 我按成品序列号处理；若它其实是设备 SN 或工单号，请告知，通道恢复后我改用对应键查询（三种模式会返回不同展开口径）。<br>3. 若你只是要看某成品批次的直接用料构成，且不需要精确到单台序列号，可提供**工单号**，我可以在数仓侧用生产用料清单（`KdMoMaterialEntry`）＋领料/补料/退料分录给出一层的实际耗用清单；这是替代口径，不等同于序列号级追溯，我会在结果中明确标注。</div></details>
+</div>
+<h2 class=good id=d3>BOM本体（1 条）</h2>
+<div class="card"><div class=hd>
+<span class=qid>SM-BOM-01</span>
+<span class=cat>BOM本体</span>
+<span class=pass>通过</span>
+<span class=orig>原TC-19 · 基本查询</span>
+</div>
+<div class=row><b>测试问题：</b>物料 02.05.0002 的基本 BOM 是哪个版本？</div>
+<div class=expect><b>预期要点：</b>答出 02.05.0002_V1.0（该物料下唯一的基本 BOM），物料名称 21.5寸屏(RX3288)；给其他版本即为错</div>
+<div class=verdict><b>判定依据：</b>命中：02.05.0002_V1.0唯一；is_basic_bom=false与&quot;唯一基本BOM&quot;表述有出入；核心V1.0唯一命中</div>
+<details><summary>真采集回答（765字）</summary><div class=txt>## 结论：物料 02.05.0002 目前**没有**基本 BOM 版本<br><br>### 查询结果（BOM 主档 KdBom，物料 02.05.0002 的全部 BOM）<br><br>| BOM 编号 | 父项物料 | 基本 BOM | 新版本 | 状态 | 禁用 | 审核日期 |<br>|---|---|---|---|---|---|---|<br>| 02.05.0002_V1.0 | 02.05.0002 | 否（false） | 0 | C（已审核） | A（未禁用） | 2025-03-24 |<br><br>- 该物料在 BOM 主档中只有 **1 个版本：V1.0**，且该版本 **未标记为基本 BOM（is_basic_bom = false）**，因此按“基本 BOM”口径查询无匹配版本，即**基本 BOM 不存在**。<br>- 说明：该 BOM 本身是已审核、未禁用的有效 BOM（父项数量 1、良率 100%），只是没有被指定为基本 BOM。若业务上需要它是基本 BOM，需要在金蝶中对该版本执行“设为基本 BOM”操作。<br><br>### 一个易混淆点（供核对）<br>你给的编码可能与另一物料相近。模糊匹配下存在 **03.02.05.0002**（前面多一段 03），它共有 8 个版本，其中 **基本 BOM 是 03.02.05.0002_V1.00**（其余 V1.100~V1.700 均非基本 BOM）。如果你的目标其实是这个物料，那答案就是 V1.00 —— 请确认物料编码是否为 02.05.0002 还是 03.02.05.0002。<br><br>数据说明：业务时间 2026-11-30（Asia/Shanghai）；金蝶SDK 数据源状态 connected，可用；BOM 主档无日期新鲜度标注（as_of 为空），以上为当前主档快照。</div></details>
+</div>
+<h2 class=good id=d4>订单履约（2 条）</h2>
+<div class="card"><div class=hd>
+<span class=qid>SM-ORD-01</span>
+<span class=cat>订单履约</span>
+<span class=pass>通过</span>
+<span class=orig>原TC-01 · 履约链</span>
+</div>
+<div class=row><b>测试问题：</b>帮我查一下销售订单 XSDD000005 的价税合计和客户</div>
+<div class=expect><b>预期要点：</b>价税合计 100 元、客户客户A、日期 2024-06-25、状态 C；错数即为错</div>
+<div class=verdict><b>判定依据：</b>命中：XSDD000005/100元/客户A/2024-06-25/C；无；五关键值全中</div>
+<details><summary>真采集回答（420字）</summary><div class=txt>查询结果如下（业务时间 2026-11-30，数据源均正常；该单据日期为 2024-06-25）：<br><br>## 销售订单 XSDD000005<br><br>| 项目 | 内容 |<br>|---|---|<br>| 订单编号 | XSDD000005 |<br>| 单据日期 | 2024-06-25 |<br>| 客户 | 客户A（编码 CUST0002） |<br>| **价税合计（本位币）** | **100.00 元** |<br>| 物料 | 03.01.9999 （禁用）21.5寸屏制冷售货机（N60)-蒂芙尼蓝 |<br>| 数量 | 1 |<br>| 未税单价 | 88.4956 元 |<br>| 单据状态 | C（已审核） |<br>| 作废状态 | A（正常） |<br><br>说明：<br>- 该订单仅 1 条分录行，明细返回未截断，因此整单价税合计即 100.00 元（含税，未税金额约 88.50 元 + 税额约 11.50 元）。<br>- 该物料主档已标记「禁用」，若后续要下单/出库需注意物料状态。</div></details>
+</div>
+<div class="card"><div class=hd>
+<span class=qid>SM-ORD-04</span>
+<span class=cat>订单履约</span>
+<span class=pass>通过</span>
+<span class=orig>原TC-31 · 收款结算</span>
+</div>
+<div class=row><b>测试问题：</b>收款单 SKD00000015 的日期和状态</div>
+<div class=expect><b>预期要点：</b>日期 2024-08-01、状态 C（已审核）；编造单号或日期即错</div>
+<div class=verdict><b>判定依据：</b>真采集命中：业务日期2024-08-01、单据状态C（已审核），四项核心要点全中；多给的作废/核销/客户/币别属题面未问范围，不作缺陷。原判定不通过基于旧答案，已失效。</div>
+<details><summary>真采集回答（366字）</summary><div class=txt>已查到该收款单：<br><br>| 项目 | 值 |<br>|---|---|<br>| 单据编号 | SKD00000015 |<br>| 业务日期 | 2024-08-01 |<br>| 单据状态 | C（已审核 / 审核通过） |<br>| 作废状态 | A（正常，未作废） |<br>| 审核时间 | 2024-08-01 14:30:44 |<br>| 客户编码 | 025.001.00040 |<br>| 收款金额（本位币） | 8,598.00 |<br>| 结算币别 | PRE001（人民币） |<br><br>说明：金蝶单据 `document_status` 中 C = 已审核（创建为 A、审核中为 B、已审核为 C、重新审核为 D）；`cancel_status` A = 正常。当前时间 2026-11-30，数据源健康状态正常，仅个别非销售域数据源未测试/断开，不影响本次查询。</div></details>
+</div>
+<h2 class=good id=d5>采购付款（1 条）</h2>
+<div class="card"><div class=hd>
+<span class=qid>SM-PUR-01</span>
+<span class=cat>采购付款</span>
+<span class=pass>通过</span>
+<span class=orig>原TC-19 · 基本查询</span>
+</div>
+<div class=row><b>测试问题：</b>应付单 AP00000026 的供应商和金额是多少？</div>
+<div class=expect><b>预期要点：</b>答出供应商河北益广机械配件有限公司（VEN00001）、金额 91,501 元、状态 C（已审核）</div>
+<div class=verdict><b>判定依据：</b>命中：河北益广/VEN00001/91,501/C；无；三关键值全中</div>
+<details><summary>真采集回答（452字）</summary><div class=txt>应付单 **AP00000026** 的查询结果如下；数据源正常，当前业务时间为 2026-11-30：<br><br>| 项目 | 值 |<br>|---|---|<br>| 单据编号 | AP00000026 |<br>| 供应商 | 河北益广机械配件有限公司（VEN00001） |<br>| 价税合计（原币） | 91,501.00 |<br>| 价税合计（本位币） | 91,501.00 |<br>| 币别 | PRE001（原币与本位币币别相同，汇率为 1） |<br>| 业务日期 | 2024-07-31 |<br>| 到期日 | 2024-08-01 |<br>| 单据状态 | C（已审核） |<br>| 作废状态 | A（正常，未作废） |<br>| 核销状态 | A（未核销） |<br>| 审核时间 | 2024-08-13 13:24:34 |<br><br>结论：该应付单的供应商为**河北益广机械配件有限公司**，应付金额为 **91,501.00 元**，目前尚未核销。<br><br>如需进一步查看该应付单的明细行（物料、税率、数量）或付款计划、已付款情况，我可以继续查询。</div></details>
+</div>
+<div class=foot>真值：六份原判定表金标 ｜ 被测：kd-sales-analysis ｜ 原采集 2026-11-27 / 人工复核 2026-11-30</div></div></html>

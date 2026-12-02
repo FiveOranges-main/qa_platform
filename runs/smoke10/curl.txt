@@ -1,0 +1,12 @@
+curl --url 'https://chatbox.smshj.com/api/v1/workspace/runs/e162a064a9764954bed7e596cf3e850d/stream' \
+-H 'accept: text/event-stream' \
+-H 'referer: https://chatbox.smshj.com/workspace' \
+-H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0'
+
+curl --url 'https://chatbox.smshj.com/api/v1/workspace/sessions/b4058ccb-185a-473c-9b47-94c30945e172/messages' \
+-H 'accept: */*' \
+-H 'content-type: application/json' \
+-H 'origin: https://chatbox.smshj.com' \
+-H 'referer: https://chatbox.smshj.com/workspace' \
+-H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0' \
+--data-raw '{"prompt":"你好","referenceReportIds":[],"assistantRef":"kd-sales-analysis"}'

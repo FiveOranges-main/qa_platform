@@ -1,0 +1,17 @@
+待跑 10 题
+SM-BR-01 OK 2216字 60.6s
+SM-SR-01 OK 649字 21.1s
+SM-API-01 OK 4350字 65.7s
+SM-BOM-01 OK 765字 25.3s
+SM-ORD-01 OK 420字 25.5s
+SM-PUR-01 OK 452字 17.7s
+SM-ORD-04 OK 366字 15.4s
+SM-BR-02 OK 1964字 81.4s
+SM-SR-02 OK 1265字 55.7s
+SM-API-02 FAIL(1): HTTP Error 500: Internal Server Error
+本轮完成
+base_url = https://chatbox.smshj.com/api/v1/workspace
+assistantRef = kd-sales-analysis
+配置写入 D:\杂件\智渊\WorkBuddy\qa_platform\runs\smoke10\collect_config.json
+
+[批量采集] 调 collect.py ...

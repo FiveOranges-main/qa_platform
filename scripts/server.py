@@ -1,0 +1,174 @@
+# -*- coding: utf-8 -*-
+"""标准库 HTTP 服务：REST 接口 + 报告文件 + 原型页面。"""
+from __future__ import annotations
+
+import json
+import mimetypes
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from platform_config import load_config, project_root, run_dir
+import platform_engine as engine
+import platform_store as store
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "QAPlatform/1.0"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _send(self, code, body, content_type="application/json; charset=utf-8"):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        elif isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, code, obj):
+        self._send(code, obj)
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except ValueError:
+            raise ValueError("请求体不是合法 JSON")
+
+    def do_OPTIONS(self):
+        self._send(204, b"")
+
+    def do_GET(self):
+        parts = urlsplit(self.path)
+        path = unquote(parts.path).rstrip("/") or "/"
+        try:
+            if path in ("/api/health", "/health"):
+                return self._json(200, {"ok": True, "tasks": len(store.list_tasks())})
+            if path in ("/api/tasks", "/tasks"):
+                return self._json(200, engine.list_views())
+            if path in ("/api/profiles", "/profiles"):
+                return self._json(200, engine.profiles_view())
+            if path.startswith("/api/tasks/"):
+                tail = path[len("/api/tasks/"):].split("/")
+                task_id = tail[0]
+                if len(tail) == 1:
+                    return self._json(200, engine.get_task_view(task_id))
+                what = tail[1]
+                rd = run_dir(task_id)
+                if what == "cases":
+                    data = (rd / "cases.json")
+                elif what == "progress":
+                    data = (rd / "progress.json")
+                elif what == "results":
+                    data = (rd / "results.json")
+                elif what == "events":
+                    return self._json(200, store.events(task_id))
+                elif what == "view-data":
+                    return self._json(200, engine.view_data(task_id))
+                else:
+                    return self._json(404, {"error": "unknown task resource"})
+                return self._json(200, json.loads(data.read_text(encoding="utf-8")) if data.exists() else {})
+            if path.startswith("/tasks/") and path.endswith("/report"):
+                task_id = path[len("/tasks/"):-len("/report")]
+                report = run_dir(task_id) / "report.html"
+                if not report.exists():
+                    return self._json(404, {"error": "report not found"})
+                return self._send(200, report.read_text(encoding="utf-8"), "text/html; charset=utf-8")
+            if path in ("/", "/prototype", "/prototype/index.html"):
+                return self._serve_prototype()
+            return self._serve_file(path)
+        except KeyError:
+            return self._json(404, {"error": "not found"})
+        except Exception as e:
+            return self._json(500, {"error": "%s: %s" % (type(e).__name__, e)})
+
+    def do_POST(self):
+        parts = urlsplit(self.path)
+        path = unquote(parts.path).rstrip("/") or "/"
+        try:
+            body = self._body()
+            if path in ("/api/tasks", "/tasks"):
+                result = engine.create_task(body)
+                return self._json(201 if not result.get("existing") else 200, result)
+            if path in ("/api/profiles", "/profiles"):
+                return self._json(200, engine.save_profile_version(body.get("name", ""), body))
+            if path.startswith("/api/tasks/"):
+                tail = path[len("/api/tasks/"):].split("/")
+                task_id, action = tail[0], tail[1] if len(tail) > 1 else ""
+                if action == "confirm":
+                    return self._json(200, engine.confirm_task(task_id, body))
+                if action == "resume":
+                    return self._json(200, engine.resume_task(task_id))
+                if action == "cancel":
+                    return self._json(200, engine.cancel_task(task_id))
+                if action == "rejudge":
+                    rd = run_dir(task_id)
+                    p = subprocess.run(
+                        [sys.executable, str(Path(__file__).with_name("sync_results.py")),
+                         "--run", str(rd), "--rejudge",
+                         "--pending-out", str(rd / "pending_rejudge.json")],
+                        capture_output=True, text=True, encoding="utf-8", errors="replace")
+                    if p.returncode != 0:
+                        return self._json(500, {"error": p.stderr[-1000:]})
+                    return self._json(200, {"path": str(rd / "pending_rejudge.json")})
+            return self._json(404, {"error": "unknown endpoint"})
+        except (ValueError, KeyError) as e:
+            return self._json(400, {"error": str(e)})
+        except Exception as e:
+            return self._json(500, {"error": "%s: %s" % (type(e).__name__, e)})
+
+    def _serve_file(self, path):
+        root = project_root().resolve()
+        candidate = (root / path.lstrip("/")).resolve()
+        if not candidate.is_relative_to(root) or not candidate.is_file():
+            return self._json(404, {"error": "not found"})
+        ctype = mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            ctype += "; charset=utf-8"
+        return self._send(200, candidate.read_bytes(), ctype)
+
+    def _serve_prototype(self):
+        root = project_root().resolve()
+        tpl = root / "prototype" / "index.template.html"
+        fallback = root / "prototype" / "index.html"
+        source = tpl if tpl.exists() else fallback
+        html = source.read_text(encoding="utf-8")
+        tasks = engine.list_views()
+        seed = []
+        for t in tasks:
+            try:
+                rows = engine.view_data(t["task_id"])
+                if rows:
+                    seed = rows
+                    break
+            except Exception:
+                continue
+        html = html.replace("__DATA__", json.dumps(seed, ensure_ascii=False))
+        return self._send(200, html, "text/html; charset=utf-8")
+
+
+def main():
+    cfg = load_config()["server"]
+    httpd = ThreadingHTTPServer((cfg["host"], int(cfg["port"])), Handler)
+    print("QA Platform 已启动: http://%s:%s/" % (cfg["host"], cfg["port"]))
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\n已停止")
+    finally:
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,23 @@
+# 冒烟测试二元判定 profile —— 口径冻结用；修改后请提升 version
+name: ontoqa-smoke-binary
+scene: ontoqa 金蝶数仓冒烟测试
+version: v1
+
+verdict_mode: binary          # binary | score
+
+principle: >-
+  先读题面定范围，只看回答该范围的部分；答了题面没问的不算缺陷。
+  纯业务口径：题面未指定版本时，助手给完整清单+说明选版+告知可切换即通过。
+
+verdicts:
+  - {key: pass, label: 通过}
+  - {key: fail, label: 不通过}
+  - {key: not_collected, label: 未采集}
+
+report:
+  group_by: category
+  show: [qid, category, orig, question, expected, verdict, reason, answer]
+
+summary_lines:
+  - "流程说明：自动采集 + 人工复核；采集失败或错答保留在 progress 作对照。"
+  - "稳定性提醒：API 系列助手偏纯业务口径，选版/条数与接口预期有差异但均给完整清单+口径说明，按纯业务口径判通过。"

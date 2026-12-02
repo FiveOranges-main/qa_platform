@@ -1,0 +1,138 @@
+# -*- coding: utf-8 -*-
+"""真采集入口：解析 cURL → 生成 task 独立 config/questions → 调 skill 的 collect.py。
+
+凭证只从环境变量读取，配置里只写环境变量名。
+用法: python run_collect.py --curl-file <file> --out runs/<task_id>/progress.json --run
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from platform_config import env_name, load_config, skill_script
+
+
+def parse_curl(text):
+    t = re.sub(r"\\\n\s*", " ", text).strip()
+    url_m = re.search(r"https?://[^\s'\"]+", t)
+    body_m = re.search(
+        r"--data(?:-raw)?\s+(?:\"((?:\\.|[^\"\\])*)\"|'((?:[^']|\\')*)'|([^\s]+))",
+        t, re.S)
+    method_m = re.search(r"-X\s+(\w+)", t)
+    method = method_m.group(1) if method_m else ("POST" if body_m else "GET")
+    body = None
+    if body_m:
+        body = body_m.group(1) or body_m.group(2) or body_m.group(3) or ""
+        if body_m.group(1):
+            body = re.sub(r'\\(["\\])', r"\1", body)
+    return {
+        "method": method.upper(),
+        "url": url_m.group(0) if url_m else None,
+        "body": body,
+    }
+
+
+def _find_message_request(raw):
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", raw) if b.strip()]
+    cmds = [parse_curl(b) for b in blocks]
+    return next((c for c in cmds if c["url"] and "/messages" in c["url"]
+                 and c["method"] == "POST"), None)
+
+
+def _load_questions(cases_path, questions_path):
+    src = questions_path or cases_path
+    items = json.loads(Path(src).read_text(encoding="utf-8"))
+    if isinstance(items, dict):
+        items = items.get("cases", [])
+    return [{"qid": x["qid"], "prompt": x.get("prompt") or x.get("question") or ""} for x in items]
+
+
+def _pending(questions, progress_path, force):
+    if force or not Path(progress_path).exists():
+        return questions
+    progress = json.loads(Path(progress_path).read_text(encoding="utf-8"))
+    return [q for q in questions if not (progress.get(q["qid"]) or {}).get("answer")]
+
+
+def main():
+    cfg = load_config()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--curl-file", required=True)
+    ap.add_argument("--out", required=True, help="progress.json 绝对路径或 runs/<task_id>/progress.json")
+    ap.add_argument("--cases", default=None, help="cases.json；不传则取 out 同目录")
+    ap.add_argument("--questions", default=None, help="自定义 questions.json；优先于 cases.json")
+    ap.add_argument("--assistant-ref", default=os.environ.get("QA_ASSISTANT_REF", ""))
+    ap.add_argument("--cookie-env", default="QA_COOKIE", help="凭证环境变量名，不写凭证值")
+    ap.add_argument("--profile", default="", help="profile 名，仅写入采集配置供追溯")
+    ap.add_argument("--gap-seconds", type=int, default=cfg["execution"]["gap_seconds"])
+    ap.add_argument("--fail-limit", type=int, default=cfg["execution"]["fail_limit"])
+    ap.add_argument("--probe-interval", type=int, default=cfg["execution"]["probe_interval"])
+    ap.add_argument("--run", action="store_true", help="真正采集；不加则只生成配置")
+    ap.add_argument("--failed", action="store_true", help="语义同默认：只补未完成题")
+    ap.add_argument("--force", action="store_true", help="忽略 progress，强制全量重跑")
+    a = ap.parse_args()
+
+    cookie_env = env_name(a.cookie_env, "QA_COOKIE")
+    cookie = os.environ.get(cookie_env)
+    if not cookie:
+        raise SystemExit("环境变量 %s 未设置，不能跑真采集" % cookie_env)
+
+    raw = Path(a.curl_file).read_text(encoding="utf-8")
+    msg = _find_message_request(raw)
+    if not msg:
+        raise SystemExit("cURL 缺发消息请求（POST .../sessions/{id}/messages）")
+    base = msg["url"].split("/sessions")[0]
+    ref = a.assistant_ref
+    if not ref and msg["body"]:
+        m = re.search(r'"assistantRef"\s*:\s*"([^"]+)"', msg["body"])
+        ref = m.group(1) if m else ""
+    if not ref:
+        raise SystemExit("未能从 cURL 解析 assistantRef，请显式传 --assistant-ref")
+
+    out_path = Path(a.out).resolve()
+    run_dir = out_path.parent
+    run_dir.mkdir(parents=True, exist_ok=True)
+    cases_path = Path(a.cases) if a.cases else run_dir / "cases.json"
+    all_questions = _load_questions(cases_path, a.questions)
+    targets = _pending(all_questions, out_path, a.force)
+    target_path = run_dir / ("questions_targets.json" if (a.failed or not a.force) else "questions_full.json")
+    target_path.write_text(json.dumps(targets, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    collect_cfg = {
+        "profile": a.profile,
+        "base_url": base,
+        "assistant_ref": ref,
+        "gap_seconds": a.gap_seconds,
+        "fail_limit": a.fail_limit,
+        "probe_interval": a.probe_interval,
+        "outputs": {"progress": str(out_path)},
+        "auth_env": cookie_env,
+    }
+    cfg_path = run_dir / "collect_config.json"
+    cfg_path.write_text(json.dumps(collect_cfg, ensure_ascii=False, indent=1), encoding="utf-8")
+    print("base_url =", base)
+    print("assistantRef =", ref)
+    print("待跑 %d / %d 题 -> %s" % (len(targets), len(all_questions), target_path))
+    print("配置写入", cfg_path)
+
+    if not a.run:
+        print("\n配置已生成。正式采集请加 --run；接入探测请用 skill 的 probe_api.py。")
+        return
+
+    child_env = os.environ.copy()
+    child_env["QA_COOKIE"] = cookie
+    cmd = [sys.executable, skill_script("collect.py"),
+           "--questions", str(target_path.resolve()), "--config", str(cfg_path)]
+    if a.failed:
+        cmd.append("--failed")
+    print("\n[批量采集] 调 collect.py ...")
+    sys.exit(subprocess.call(cmd, env=child_env))
+
+
+if __name__ == "__main__":
+    main()
