@@ -498,14 +498,45 @@ CREATED → VALIDATING → [EXPANDING] → COLLECTING → SCORING → REPORTING 
 
 ---
 
-## 11. 当前限制
+## 11. 锚题集与基线报告
+
+平台已内置基于 `ontoqa_11-30冒烟测试30条_判定报告.html` 和对应判定回填 xlsx 的锚题资产：
+
+```text
+config/anchors.json        默认锚题集：12 条代表性正例 + 3 条已知错误答案负例
+config/anchors.full.json   全量锚题集：30 条正例
+assets/reference/ontoqa_smoke30_report.html   原始 30 条判定报告
+runs/ontoqa_smoke30/       30 条基线任务，含 cases/results/task/report
+```
+
+默认锚题覆盖：
+
+- 六类业务域：BOM反查、销售退货、生产三接口、BOM本体、订单履约、采购付款
+- 长清单与版本口径
+- 金额字段口径
+- GUID 枚举不编造
+- 查无负例
+- 基本 BOM 冲突
+- 稳定性缺陷
+
+负例来自报告中明确记录的已知错误答案，例如：
+
+```text
+SKD00000015：无法取到日期与状态 → 应判不通过
+99.99.9999：该物料未被使用 → 应判不通过
+CGRK99999：返回最接近的 CGRK09999 → 应判不通过
+```
+
+模型判读前会先跑 `config/anchors.json`；校准不通过时任务停止，不进入正式判定。全量锚题可用于更严格的人工/离线校准。
+
+## 12. 当前限制
 
 代码层面的主要缺口已补齐：前端闸门操作、重启恢复、API Token 鉴权、子进程取消、账号锁租约、任务详情动态化、profile 版本索引、模型 provider adapter 均已实现。
 
 剩余主要是环境/数据依赖：
 
 - Cookie 只存内存，服务重启后需重新粘贴 cURL。
-- 锚题文件目前是模板占位符，正式使用前需替换。
+- 默认锚题集已内置，但多轮对话/其他题型需要按 profile 另行扩充。
 - 真采集、取数拓展和模型判读需要真实凭证，仓库内未做线上实跑。
 - 原始 score 报告缺失，无法做逐字无损验收。
 - `BUDGET_EXCEEDED` / HTTP 500 / watchdog 需要真实异常场景验证。

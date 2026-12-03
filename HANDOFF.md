@@ -150,10 +150,14 @@ skill 的 `inject_details.py` 中 `loss_of` / `classify` 会动态加载复用�
 |---|---|
 | `config/platform.example.json` | 平台配置示例 |
 | `config/templates.example.json` | 拓展模板示例 |
-| `config/anchors.example.json` | 模型锚题模板，当前是占位符 |
+| `config/anchors.json` | 默认锚题集：12 正例 + 3 负例，来自用户提供的 30 条报告/xlsx |
+| `config/anchors.full.json` | 全量锚题集：30 条正例 |
+| `config/anchors.example.json` | 锚题模板，保留作格式说明 |
+| `assets/reference/ontoqa_smoke30_report.html` | 用户提供的 30 条判定报告原件 |
 | `profiles/ontoqa-smoke-binary.*` | binary profile 双版 |
 | `profiles/customer-faq-v5.*` | score profile 双版 |
 | `runs/smoke10/*` | 真采集样例和 binary 回归基线 |
+| `runs/ontoqa_smoke30/*` | 30 条判定报告抽取出的基线任务 |
 
 ---
 
@@ -387,6 +391,25 @@ GET  /api/credentials
 POST /api/credentials/clear
 ```
 
+### 6.11 30 条锚题与基线报告
+
+用户提供两份业务资产：
+
+```text
+ontoqa_11-30冒烟测试30条_判定报告.html
+ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
+```
+
+处理结论：
+
+- 全量 30 条正例写入 `config/anchors.full.json`
+- 默认 12 条代表性正例 + 3 条已知错误答案负例写入 `config/anchors.json`
+- 原报告复制到 `assets/reference/ontoqa_smoke30_report.html`
+- 用原报告抽取 `runs/ontoqa_smoke30/` 基线任务（cases/results/task）
+- 平台重渲染报告写入 `runs/ontoqa_smoke30/report_platform.html`
+
+负例来自报告中明确记录的已知错误答案，不虚构业务结论。
+
 ---
 
 ## 7. 验证记录
@@ -406,6 +429,8 @@ POST /api/credentials/clear
 | `POST /api/profiles` | 生成新版本，不覆盖旧版 |
 | `POST /api/profiles/create` | 从零创建 profile 双版，返回 sha256 |
 | cURL 凭证解析 | 正确提取 Cookie/CSRF；脱敏 cURL 不含 Cookie；凭证只存内存 |
+| 锚题集加载 | 默认 15 条（12 正 + 3 负），全量 30 条；路径由 `model.anchors_file` 指向 |
+| 30 条基线任务 | cases/results/task 均为 30 条；平台重渲染报告成功 |
 | profile 版本索引 | `profiles/index.json` 正确记录 v1/v2 与引用数 |
 | `WAIT_CONFIRM` → cancel → resume | 状态流转通过；cancel 返回终止 PID 列表 |
 | `GET /api/tasks/<id>/review-queue` | 返回审核队列或空对象 |
@@ -451,7 +476,7 @@ python scripts/render_report.py --task runs/smoke10/task.json --out runs/smoke10
 | 真采集未实跑 | 有效 `QA_COOKIE`、真实 cURL |
 | K3 取数未实跑 | `K3_COOKIE`、adapter、object、filter |
 | 模型判读未实跑 | 模型 URL、Key、模型名 |
-| 锚题校准未生效 | 替换 `config/anchors.example.json` 占位符 |
+| 锚题真实判读未跑 | 已提供默认/全量锚题；仍需模型 API Key 执行真实校准 |
 | score 原报告无损验收未做 | 原始评分报告 HTML + 评分 JSON |
 | `BUDGET_EXCEEDED` / HTTP 500 / watchdog 未实测 | 真实异常场景 |
 
@@ -495,7 +520,7 @@ python scripts/server.py
 1. 创建 1 题 run_only 任务，验证采集与报告。
 2. 用 `BUDGET_EXCEEDED` 测试环境验证 PAUSED/resume。
 3. 创建 expand_and_run 任务，验证 WAIT_CONFIRM。
-4. 用真实锚题跑模型判定。
+4. 用 `config/anchors.json` / `config/anchors.full.json` 跑真实模型校准。
 5. 用原始 score 报告做逐字无损对照。
 
 ---

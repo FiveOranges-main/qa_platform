@@ -85,7 +85,7 @@ def load_config() -> dict:
     cfg["model"].setdefault("version", os.environ.get("QA_MODEL_VERSION", ""))
     cfg["model"].setdefault("temperature", 0)
     cfg["model"].setdefault("timeout", int(os.environ.get("QA_MODEL_TIMEOUT", "120")))
-    cfg["model"].setdefault("anchors_file", os.environ.get("QA_ANCHORS_FILE", str(root / "config" / "anchors.example.json")))
+    cfg["model"].setdefault("anchors_file", os.environ.get("QA_ANCHORS_FILE", str(root / "config" / "anchors.json")))
 
     cfg.setdefault("server", {})
     cfg["server"].setdefault("host", os.environ.get("QA_SERVER_HOST", "127.0.0.1"))

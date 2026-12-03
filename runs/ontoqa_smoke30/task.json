@@ -1,0 +1,11 @@
+{
+ "task_id": "ontoqa_smoke30",
+ "profile": "ontoqa-smoke-binary",
+ "case_count": 30,
+ "title": "onto-qa 冒烟测试集 · 30 条判定报告",
+ "lead": "从六份业务用例表均衡抽取的 30 条冒烟用例，作为 binary 判定与锚题金标基线。",
+ "truth_note": "真值：六份原判定表金标 ｜ 被测：kd-sales-analysis ｜ 冒烟测试 2026-11-27 / 人工复核 2026-11-30",
+ "target": "kd-sales-analysis",
+ "profile_sha256": "4da5a32af3e11dc0b65850d6fa982db2c3f2f4f2e4100dce7342046c100fc2c1",
+ "verdict_mode": "binary"
+}

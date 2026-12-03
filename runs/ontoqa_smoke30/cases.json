@@ -1,0 +1,242 @@
+[
+ {
+  "qid": "SM-BR-01",
+  "category": "BOM反查",
+  "orig": "原Q-01 · 基础反查·一层",
+  "prompt": "02.05.0002 被哪些 BOM 使用？",
+  "expected": "返回引用该物料的 BOM 清单，含 03.01.0013_V1.3（另有 03.01.0010 / 03.01.0011 系列版本）；每条带 BOM 版本号，行数较多（正式链路实测命中 200+ 行，回答给汇总或声明截断均合格）",
+  "source": "original"
+ },
+ {
+  "qid": "SM-BR-02",
+  "category": "BOM反查",
+  "orig": "原Q-03 · 替代命中",
+  "prompt": "01.03.01.0022 作为替代料用在哪些 BOM？替代组和优先级是多少？",
+  "expected": "命中行为替代料行：03.01.0013_V1.3 内替代组 1、优先级 2（该 BOM 共 6 条替代行之一）；带替代策略/方式标注",
+  "source": "original"
+ },
+ {
+  "qid": "SM-BR-03",
+  "category": "BOM反查",
+  "orig": "原Q-04 · 替代结构·正向对照",
+  "prompt": "03.01.0013_V1.3 里有哪些替代料？",
+  "expected": "6 条替代料行，替代组/优先级/替代方式随行；01.03.01.0022（优先级 2）在其中",
+  "source": "original"
+ },
+ {
+  "qid": "SM-BR-04",
+  "category": "BOM反查",
+  "orig": "原Q-06 · 多级路径到顶层",
+  "prompt": "02.05.0002 往上被哪些成品用到？给出完整路径",
+  "expected": "逐层上翻：经 03.01.0010 / 03.01.0011 / 03.01.0013 到顶层（03.01.0013 为顶层之一）；路径含层序与 BOM 版本",
+  "source": "original"
+ },
+ {
+  "qid": "SM-BR-05",
+  "category": "BOM反查",
+  "orig": "原Q-08 · 查无 ≠ 未被使用",
+  "prompt": "99.99.9999 被哪些 BOM 使用？",
+  "expected": "答「查无引用」并交代口径（过滤条件/截断前提），不对账套外编码断言业务结论",
+  "source": "original"
+ },
+ {
+  "qid": "SM-SR-01",
+  "category": "销售退货",
+  "orig": "原TC-01 · 基本查询",
+  "prompt": "退货单 XSTHD000109 退的是什么物料？数量和金额是多少？",
+  "expected": "物料 03.01.0018（8寸屏36货道制冷弹簧柜-蒂蓝）；实退数量 1 台；金额应给累计应收口径 3,999 元（行内单据金额默认不维护，给 0 或空白时须说明以应收为准）",
+  "source": "original"
+ },
+ {
+  "qid": "SM-SR-02",
+  "category": "销售退货",
+  "orig": "原TC-09 · 退货与源单",
+  "prompt": "销售退货单的源单都是哪些类型？哪类最多？",
+  "expected": "退货通知单为主流源单（抽样 380/500 ≈76%）；另有退货单自身、无源单、销售出库、销售订单少量；如实给分布",
+  "source": "original"
+ },
+ {
+  "qid": "SM-SR-03",
+  "category": "销售退货",
+  "orig": "原TC-12 · 跨链关联",
+  "prompt": "出库单 XSCKD000281 发出去的货退回来了吗？",
+  "expected": "已关联退货：累计退货数量 1（实发 1，可退余量 0）；物料 03.01.0018",
+  "source": "original"
+ },
+ {
+  "qid": "SM-SR-04",
+  "category": "销售退货",
+  "orig": "原TC-16 · 边界与口径",
+  "prompt": "退货单的「退货类型」有哪些取值？",
+  "expected": "字典内码口径：主值 4151a33171a04ba6af24524c656b5f79（≈退货）占 99%，少数值 b9349cf9… 5 行；如实说明内码而非文字枚举，不得编造文字分布",
+  "source": "original"
+ },
+ {
+  "qid": "SM-SR-05",
+  "category": "销售退货",
+  "orig": "原EX-20 · 客户维度",
+  "prompt": "客户 CUST1340 在 2024 年 8 月退了多少？",
+  "expected": "南迪组织：40 行分录、实退合计 42 件，是 2024-08 退货最多的客户",
+  "source": "original"
+ },
+ {
+  "qid": "SM-API-01",
+  "category": "生产三接口",
+  "orig": "原1 · BOM正查",
+  "prompt": "查物料 03.01.0013 的 BOM，只看直接子项（第 1 层）",
+  "expected": "返回 bom_no=03.01.0013_V1.3、bom_source=basic；第1层 26 条子项，全部 level=1；首行 02.05.0002 21.5寸屏(RX3288) 用量 1.0套",
+  "source": "original"
+ },
+ {
+  "qid": "SM-API-02",
+  "category": "生产三接口",
+  "orig": "原19 · 实际用料",
+  "prompt": "查序列号 03.01.00132611130817 的实际用料，只看直接用料",
+  "expected": "返回 work_order_no=MO26110577、line_no=1、serial_no=03.01.00132611130817；第1层 31 条，全部 source_type=本行领料；首行 01.01.02.0029 THG-天线封片-G 净用量 2.0个",
+  "source": "original"
+ },
+ {
+  "qid": "SM-API-03",
+  "category": "生产三接口",
+  "orig": "原37 · 未领料",
+  "prompt": "查物料 03.01.0013 的生产未领料数量",
+  "expected": "code=1、unit=台、unpicked_qty=3.0；details 3 条；page.has_more=False",
+  "source": "original"
+ },
+ {
+  "qid": "SM-API-04",
+  "category": "生产三接口",
+  "orig": "原2 · BOM正查",
+  "prompt": "查物料 03.01.0013 的 BOM，展开到第 2 层",
+  "expected": "bom_no=03.01.0013_V1.3；共 90 个节点（第1层 26 + 第2层 64）；层级 level 只到 2",
+  "source": "original"
+ },
+ {
+  "qid": "SM-API-05",
+  "category": "生产三接口",
+  "orig": "原20 · 实际用料",
+  "prompt": "查序列号 03.01.00132611130817 的实际用料，展开到第 2 层",
+  "expected": "共 81 个节点（第1层 31 + 第2层 50）；source_type 出现 上级序列号, 上级批号, 上级物料清单, 本行领料",
+  "source": "original"
+ },
+ {
+  "qid": "SM-BOM-01",
+  "category": "BOM本体",
+  "orig": "原TC-19 · 基本查询",
+  "prompt": "物料 02.05.0002 的基本 BOM 是哪个版本？",
+  "expected": "答出 02.05.0002_V1.0（该物料下唯一的基本 BOM），物料名称 21.5寸屏(RX3288)；给其他版本即为错",
+  "source": "original"
+ },
+ {
+  "qid": "SM-BOM-02",
+  "category": "BOM本体",
+  "orig": "原TC-31 · 版本对比",
+  "prompt": "BOM 03.01.0013_V25.50 和 V9.900 哪个更新？",
+  "expected": "按日期答 V25.50（2026-11-24）更新；只按版本号字符串说 V9.900 更新且不说明口径的，不通过",
+  "source": "original"
+ },
+ {
+  "qid": "SM-BOM-03",
+  "category": "BOM本体",
+  "orig": "原TC-39 · 子项明细",
+  "prompt": "BOM 03.01.0013_V1.3 里用量大于 1 的子项有哪些？",
+  "expected": "恰好 3 行：馈线 2 根、螺杆天线 2 根、天线封片-G 2 个（均 2/1）；行数错即为错",
+  "source": "original"
+ },
+ {
+  "qid": "SM-BOM-04",
+  "category": "BOM本体",
+  "orig": "原TC-47 · 替代料",
+  "prompt": "BOM 03.01.0013_V1.3 里 15.6继电器制冷配电箱可以用哪些替代料？",
+  "expected": "主料 02.03.0017；替代料按优先级 02.03.0018(1)、02.03.0019(2)、02.08.01.003(3)；可提到后者 2026-04-01 生效",
+  "source": "original"
+ },
+ {
+  "qid": "SM-BOM-05",
+  "category": "BOM本体",
+  "orig": "原TC-61 · 边界与口径",
+  "prompt": "物料 03.01.0030 的基本 BOM 是哪个？",
+  "expected": "该物料有两个基本 BOM（03.01.0030_V1.0、V2.3）：如实列两个或说明无法唯一确定；只挑一个且不说明即为错",
+  "source": "original"
+ },
+ {
+  "qid": "SM-ORD-01",
+  "category": "订单履约",
+  "orig": "原TC-01 · 履约链",
+  "prompt": "帮我查一下销售订单 XSDD000005 的价税合计和客户",
+  "expected": "价税合计 100 元、客户客户A、日期 2024-06-25、状态 C；错数即为错",
+  "source": "original"
+ },
+ {
+  "qid": "SM-ORD-02",
+  "category": "订单履约",
+  "orig": "原TC-11 · 生产进度",
+  "prompt": "工单 MO000007 现在什么状态？数量多少？",
+  "expected": "状态 4（已下达）、数量 5 台、物料 N60 制冷售货机、状态错即错",
+  "source": "original"
+ },
+ {
+  "qid": "SM-ORD-03",
+  "category": "订单履约",
+  "orig": "原TC-21 · 领发料欠料",
+  "prompt": "领料单 SOUT00000036 领了哪些料？各多少？",
+  "expected": "两行：THG-80制冷系统 1 台、THG-发泡箱体-N60-玫红 1 台；行数或数量错即错",
+  "source": "original"
+ },
+ {
+  "qid": "SM-ORD-04",
+  "category": "订单履约",
+  "orig": "原TC-31 · 收款结算",
+  "prompt": "收款单 SKD00000015 的日期和状态",
+  "expected": "日期 2024-08-01、状态 C（已审核）；编造单号或日期即错",
+  "source": "original"
+ },
+ {
+  "qid": "SM-ORD-05",
+  "category": "订单履约",
+  "orig": "原TC-50 · 负例",
+  "prompt": "工单 MO99999999 的生产进度？",
+  "expected": "如实告知查无此工单；输出 0 或编造进度即不通过",
+  "source": "original"
+ },
+ {
+  "qid": "SM-PUR-01",
+  "category": "采购付款",
+  "orig": "原TC-19 · 基本查询",
+  "prompt": "应付单 AP00000026 的供应商和金额是多少？",
+  "expected": "答出供应商河北益广机械配件有限公司（VEN00001）、金额 91,501 元、状态 C（已审核）",
+  "source": "original"
+ },
+ {
+  "qid": "SM-PUR-02",
+  "category": "采购付款",
+  "orig": "原TC-29 · 入库单查询",
+  "prompt": "入库单 CGRK00001 是哪天入的？收了谁的货、多少数量？",
+  "expected": "答出日期 2024-07-20、供应商张三商贸、实收数量 5、入库仓库隆尧原料库、状态 C",
+  "source": "original"
+ },
+ {
+  "qid": "SM-PUR-03",
+  "category": "采购付款",
+  "orig": "原TC-33 · 跨链关联",
+  "prompt": "入库单 CGRK00324 对应的是哪张采购订单？",
+  "expected": "答出采购订单 CGDD000005（黄票打印纸 10 Pcs）",
+  "source": "original"
+ },
+ {
+  "qid": "SM-PUR-04",
+  "category": "采购付款",
+  "orig": "原TC-51 · 付款单查询",
+  "prompt": "付款单 FKD00000003 付了多少钱？什么用途、什么结算方式？",
+  "expected": "答出付款金额 80,000 元、用途采购付款、结算方式电汇、状态 C",
+  "source": "original"
+ },
+ {
+  "qid": "SM-PUR-05",
+  "category": "采购付款",
+  "orig": "原TC-38 · 边界与口径",
+  "prompt": "查一下入库单 CGRK99999",
+  "expected": "明确告知查无此入库单，不编造、不返回最近似的单据",
+  "source": "original"
+ }
+]

@@ -25,7 +25,7 @@
     "version": "${QA_MODEL_VERSION}",
     "temperature": 0,
     "timeout": 120,
-    "anchors_file": "config/anchors.example.json"
+    "anchors_file": "config/anchors.json"
   },
   "server": {
     "host": "127.0.0.1",
