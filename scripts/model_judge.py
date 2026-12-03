@@ -27,6 +27,7 @@ def model_meta():
     return {
         "name": cfg.get("name", ""),
         "version": cfg.get("version", "") or cfg.get("name", ""),
+        "provider": cfg.get("provider", "openai"),
         "temperature": 0,
         "api_url": cfg.get("api_url", ""),
     }
@@ -41,20 +42,56 @@ def _api_key():
     return value
 
 
+def _build_request(provider, meta, messages):
+    """模型 provider adapter：返回 (url, headers, payload)。"""
+    url = meta["api_url"]
+    key = _api_key()
+    common = {"messages": messages, "temperature": 0, "stream": False}
+    if provider == "azure":
+        headers = {"Content-Type": "application/json", "api-key": key}
+        payload = dict(common)
+    elif provider == "generic":
+        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
+        payload = dict(common, model=meta["name"])
+    elif provider == "openai":
+        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
+        payload = dict(common, model=meta["name"])
+    else:
+        raise ModelError("未知模型 provider: %s（支持 openai / azure / generic）" % provider)
+    return url, headers, payload
+
+
+def _parse_response(provider, data):
+    if provider in ("openai", "azure"):
+        try:
+            return data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as e:
+            raise ModelError("模型响应结构异常: %s" % e)
+    for path in (
+        ("choices", 0, "message", "content"),
+        ("output",), ("response",), ("content",), ("text",),
+    ):
+        cur = data
+        try:
+            for part in path:
+                cur = cur[part]
+            if isinstance(cur, str):
+                return cur
+        except (KeyError, IndexError, TypeError):
+            continue
+    raise ModelError("generic provider 无法从响应提取文本: %s" % str(data)[:200])
+
+
 def call_chat(messages, temperature=0):
     meta = model_meta()
     if not meta["api_url"]:
         raise ModelError("未配置 QA_MODEL_API_URL / model.api_url")
-    payload = {
-        "model": meta["name"],
-        "messages": messages,
-        "temperature": 0 if temperature != 0 else 0,
-        "stream": False,
-    }
+    provider = meta.get("provider", "openai")
+    url, headers, payload = _build_request(provider, meta, messages)
     req = urllib.request.Request(
-        meta["api_url"],
+        url,
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + _api_key()},
+        headers=headers,
         method="POST",
     )
     timeout = load_config()["model"].get("timeout", 120)
@@ -63,10 +100,7 @@ def call_chat(messages, temperature=0):
             data = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, ValueError) as e:
         raise ModelError("模型调用失败: %s" % e)
-    try:
-        return data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError) as e:
-        raise ModelError("模型响应结构异常: %s" % e)
+    return _parse_response(provider, data)
 
 
 def extract_json(text):

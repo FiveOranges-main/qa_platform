@@ -13,10 +13,14 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 from expand_cases import compute_diff, generate, merge_candidates
 from platform_config import load_config, run_dir, skill_asset, skill_script
-from profile_utils import assert_profile, freeze_task_profile, load_profile, profile_sha256, validate_profile
+from profile_utils import (
+    assert_profile, assert_profile_name, freeze_task_profile, load_profile,
+    profile_exists, profile_sha256, validate_profile, write_profile,
+)
 from review_gate import apply_queue, build_queue
 from sync_results import to_html
 
@@ -31,8 +35,15 @@ class PipelineFail(RuntimeError):
     pass
 
 
+class PipelineCancelled(RuntimeError):
+    pass
+
+
+ACTIVE_STATES = ("CREATED", "VALIDATING", "EXPANDING", "COLLECTING", "SCORING", "REPORTING")
+
 _Q = queue.Queue()
 _QUEUED = set()
+_RUNNING = set()
 _STARTED = False
 _THREAD_LOCK = threading.Lock()
 
@@ -54,7 +65,7 @@ def _read(path, default=None):
 
 def _enqueue(task_id):
     with _THREAD_LOCK:
-        if task_id not in _QUEUED:
+        if task_id not in _QUEUED and task_id not in _RUNNING:
             _QUEUED.add(task_id)
             _Q.put(task_id)
 
@@ -64,6 +75,18 @@ def start_background():
     if _STARTED:
         return
     _STARTED = True
+    store.cleanup_expired_locks()
+    try:
+        write_profile_index()
+    except Exception:
+        pass
+    # 服务重启恢复：所有非终态任务重新入队，COLLECTING 还要遵守 retry_after。
+    for row in store.list_tasks():
+        state = row["state"]
+        if state in ACTIVE_STATES:
+            if state == "COLLECTING" and (row["retry_after"] or 0) > time.time():
+                continue
+            _enqueue(row["task_id"])
     threading.Thread(target=_loop, name="qa-task-worker", daemon=True).start()
 
 
@@ -74,8 +97,13 @@ def _loop():
         except queue.Empty:
             task_id = None
         if task_id:
+            with _THREAD_LOCK:
+                _RUNNING.add(task_id)
             try:
                 _run_task(task_id)
+            except PipelineCancelled:
+                store.event(task_id, "CANCELLED", "cancelled", "任务已取消，停止执行")
+                store.release_lock(task_id)
             except Exception as e:  # 兜底，状态机内部应自行落状态
                 store.event(task_id, "FAILED", "unhandled", str(e))
                 store.save_task(task_id, "FAILED", error=str(e))
@@ -83,22 +111,77 @@ def _loop():
             finally:
                 with _THREAD_LOCK:
                     _QUEUED.discard(task_id)
+                    _RUNNING.discard(task_id)
             continue
-        # watchdog：固定间隔探活，不指数退避
+        # watchdog：固定间隔探活，不指数退避；同时兜底恢复非终态任务。
         for row in store.list_tasks():
-            if row["state"] == "COLLECTING" and (row["retry_after"] or 0) <= time.time():
+            state = row["state"]
+            if state in ACTIVE_STATES:
+                if state == "COLLECTING" and (row["retry_after"] or 0) > time.time():
+                    continue
                 _enqueue(row["task_id"])
+
+
+def _ensure_active(task_id):
+    row = store.get_task(task_id)
+    if not row or row["state"] == "CANCELLED":
+        raise PipelineCancelled(task_id)
+    if row["state"] not in ACTIVE_STATES:
+        raise PipelinePause("任务状态已变化: %s" % row["state"])
 
 
 def _script(name, args, env=None, task_id=None, label=""):
     cmd = [sys.executable, name] + [str(x) for x in args]
     child = os.environ.copy()
     child.update(env or {})
-    store.event(task_id or "-", "", "script_start", "%s %s" % (label or Path(name).name, " ".join(cmd[1:])))
-    p = subprocess.run(cmd, env=child, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    tail = (p.stdout or p.stderr or "")[-2000:]
-    store.event(task_id or "-", "", "script_end", "%s exit=%s %s" % (label or Path(name).name, p.returncode, tail))
-    return p
+    label = label or Path(name).name
+    store.event(task_id or "-", "", "script_start", "%s %s" % (label, " ".join(cmd[1:])))
+    p = subprocess.Popen(
+        cmd, env=child, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, encoding="utf-8", errors="replace")
+    if task_id:
+        store.add_process(task_id, label, p.pid)
+    out, err = [], []
+
+    def _drain(stream, buf):
+        for line in stream:
+            buf.append(line)
+
+    threads = [
+        threading.Thread(target=_drain, args=(p.stdout, out), daemon=True),
+        threading.Thread(target=_drain, args=(p.stderr, err), daemon=True),
+    ]
+    for t in threads:
+        t.start()
+    cancelled = False
+    ttl = load_config()["execution"].get("lock_ttl_seconds", 300)
+    while p.poll() is None:
+        if task_id and store.is_cancelled(task_id):
+            cancelled = True
+            store.terminate_processes(task_id)
+            try:
+                p.terminate()
+            except OSError:
+                pass
+            break
+        if task_id:
+            store.refresh_lock(task_id, ttl)
+        time.sleep(0.25)
+    try:
+        p.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+    for t in threads:
+        t.join(timeout=2)
+    stdout, stderr = "".join(out), "".join(err)
+    status = "cancelled" if cancelled else "done"
+    store.finish_process(p.pid, p.returncode, status)
+    tail = (stdout or stderr)[-2000:]
+    store.event(task_id or "-", "", "script_end", "%s exit=%s status=%s %s" % (label, p.returncode, status, tail))
+    if cancelled:
+        raise PipelineCancelled(task_id or "")
+    return SimpleNamespace(returncode=p.returncode, stdout=stdout, stderr=stderr)
 
 
 def _state(task_id, state, **kwargs):
@@ -182,6 +265,7 @@ def create_task(payload):
     store.save_task(task_id, state, profile=profile_name, mode=mode, target=assistant,
                     account=account, payload=stored)
     store.event(task_id, state, "created", "cases=%d mode=%s" % (len(cases), mode))
+    write_profile_index()
     if not need_confirm:
         _enqueue(task_id)
     return {"task_id": task_id, "state": state, "case_count": len(cases)}
@@ -234,20 +318,22 @@ def cancel_task(task_id):
     row = store.get_task(task_id)
     if not row:
         raise KeyError(task_id)
+    stopped = store.terminate_processes(task_id)
     store.save_task(task_id, "CANCELLED", error="用户取消")
     store.release_lock(task_id)
-    store.event(task_id, "CANCELLED", "cancel", "")
-    return {"task_id": task_id, "state": "CANCELLED"}
+    store.event(task_id, "CANCELLED", "cancel", "终止子进程 %s" % stopped)
+    return {"task_id": task_id, "state": "CANCELLED", "stopped_pids": stopped}
 
 
 def _run_task(task_id):
     row = store.get_task(task_id)
-    if not row or row["state"] not in ("CREATED", "VALIDATING", "EXPANDING", "COLLECTING", "SCORING", "REPORTING"):
+    if not row or row["state"] not in ACTIVE_STATES:
         return
     payload = row["payload"] or {}
     rd = run_dir(task_id)
     try:
         _state(task_id, "VALIDATING")
+        _ensure_active(task_id)
         task = _read(rd / "task.json", {})
         profile, _, _ = load_profile(task["profile"])
         errors = validate_profile(profile, task["profile"])
@@ -262,20 +348,27 @@ def _run_task(task_id):
                 raise PipelineFail("%s.curl_file 不存在: %s" % (key, curl))
         if payload.get("mode") == "expand_and_run":
             _state(task_id, "EXPANDING")
+            _ensure_active(task_id)
             if not _expand(task_id, rd, payload, profile):
                 return
 
         _state(task_id, "COLLECTING")
+        _ensure_active(task_id)
         if not _collect(task_id, rd, payload):
             return
 
         _state(task_id, "SCORING")
+        _ensure_active(task_id)
         _score(task_id, rd, payload, profile)
 
         _state(task_id, "REPORTING")
+        _ensure_active(task_id)
         _report(task_id, rd, payload)
         _state(task_id, "DONE", report_path=str(rd / "report.html"))
         store.event(task_id, "DONE", "completed", "")
+    except PipelineCancelled:
+        store.event(task_id, "CANCELLED", "cancelled", "任务已取消，停止执行")
+        store.release_lock(task_id)
     except PipelinePause as e:
         _state(task_id, "PAUSED", error=str(e))
         store.release_lock(task_id)
@@ -288,6 +381,7 @@ def _run_task(task_id):
 
 
 def _expand(task_id, rd, payload, profile):
+    _ensure_active(task_id)
     expansion = payload.get("expansion") or {}
     source = payload.get("source") or {}
     if not expansion.get("filter_field_confirmed"):
@@ -362,13 +456,15 @@ def _expand(task_id, rd, payload, profile):
 
 
 def _collect(task_id, rd, payload):
+    _ensure_active(task_id)
     target = payload.get("target") or {}
     cookie_env = target.get("cookie_env") or "QA_COOKIE"
     if not os.environ.get(cookie_env):
         raise PipelinePause("凭证环境变量 %s 未设置" % cookie_env)
     row = store.get_task(task_id)
     account = row["account"] if row else cookie_env
-    ok, detail = store.acquire_lock(account, task_id)
+    ok, detail = store.acquire_lock(
+        account, task_id, load_config()["execution"].get("lock_ttl_seconds", 300))
     if not ok:
         raise PipelinePause(detail)
     exec_cfg = payload.get("execution") or {}
@@ -410,6 +506,7 @@ def _collect(task_id, rd, payload):
 
 
 def _score(task_id, rd, payload, profile):
+    _ensure_active(task_id)
     cases = _read(rd / "cases.json", [])
     results = _read(rd / "results.json", {}) or {}
     progress = _read(rd / "progress.json", {}) or {}
@@ -451,6 +548,7 @@ def _score(task_id, rd, payload, profile):
 
 
 def _report(task_id, rd, payload):
+    _ensure_active(task_id)
     p = _script(str(Path(__file__).with_name("render_report.py")),
                 ["--task", rd / "task.json", "--out", rd / "report.html"],
                 task_id=task_id, label="render")
@@ -587,24 +685,126 @@ def get_task_view(task_id):
     }
 
 
-def profiles_view():
+def _profile_base(name: str) -> str:
+    m = re.match(r"^(.*)-v(\d+)$", str(name))
+    return m.group(1) if m else str(name)
+
+
+def _profile_index_path() -> Path:
+    return Path(load_config()["paths"]["profiles"]) / "index.json"
+
+
+def write_profile_index() -> dict:
+    """重建 profile 版本索引；记录各版本 sha 和被任务引用次数。"""
     base = Path(load_config()["paths"]["profiles"])
-    out = []
+    tasks = store.list_tasks()
+    entries = []
     for p in sorted(base.glob("*.json")):
+        if p.stem in ("index",):
+            continue
         try:
             profile, _, _ = load_profile(p.stem)
-            out.append({"name": p.stem, "version": profile.get("version", ""),
-                        "scene": profile.get("scene", ""), "verdict_mode": profile.get("verdict_mode", "score"),
-                        "principle": profile.get("principle", ""),
-                        "sha256": profile_sha256(p.stem),
-                        "dimensions": profile.get("dimensions", []),
-                        "thresholds": profile.get("thresholds", {})})
+            used = sum(1 for t in tasks
+                       if (t.get("profile") == p.stem or
+                           (t.get("payload") or {}).get("profile") == p.stem))
+            entries.append({
+                "name": p.stem,
+                "base": _profile_base(p.stem),
+                "version": profile.get("version", ""),
+                "verdict_mode": profile.get("verdict_mode", "score"),
+                "sha256": profile_sha256(p.stem),
+                "used_by": used,
+            })
+        except Exception as e:
+            entries.append({"name": p.stem, "base": _profile_base(p.stem), "error": str(e)})
+    history = {}
+    for e in entries:
+        history.setdefault(e["base"], []).append({
+            "name": e["name"], "version": e.get("version", ""),
+            "sha256": e.get("sha256", ""), "used_by": e.get("used_by", 0),
+        })
+    for items in history.values():
+        items.sort(key=lambda x: int(re.search(r"\d+", x["version"]).group(0))
+                   if re.search(r"\d+", x["version"]) else 0, reverse=True)
+    index = {
+        "updated_at": store.now(),
+        "profiles": entries,
+        "history": history,
+    }
+    _write(_profile_index_path(), index)
+    return index
+
+
+def profiles_view():
+    base = Path(load_config()["paths"]["profiles"])
+    index = _read(_profile_index_path(), {}) or {}
+    history = index.get("history") or {}
+    usage = {x.get("name"): x.get("used_by", 0) for x in index.get("profiles", [])}
+    out = []
+    for p in sorted(base.glob("*.json")):
+        if p.stem == "index":
+            continue
+        try:
+            profile, _, _ = load_profile(p.stem)
+            out.append({
+                "name": p.stem,
+                "base": _profile_base(p.stem),
+                "version": profile.get("version", ""),
+                "scene": profile.get("scene", ""),
+                "verdict_mode": profile.get("verdict_mode", "score"),
+                "principle": profile.get("principle", ""),
+                "sha256": profile_sha256(p.stem),
+                "dimensions": profile.get("dimensions", []),
+                "thresholds": profile.get("thresholds", {}),
+                "used_by": usage.get(p.stem, 0),
+                "history": history.get(_profile_base(p.stem), []),
+            })
         except Exception as e:
             out.append({"name": p.stem, "error": str(e)})
     return out
 
 
+def create_profile(payload):
+    """从零创建全新 profile；不覆盖已有文件。"""
+    name = assert_profile_name(payload.get("name"))
+    if profile_exists(name):
+        raise ValueError("profile 已存在: %s" % name)
+    mode = payload.get("verdict_mode", "score")
+    if mode not in ("binary", "score"):
+        raise ValueError("verdict_mode 必须是 binary 或 score")
+    profile = {
+        "name": name,
+        "scene": payload.get("scene") or name,
+        "version": payload.get("version") or "v1",
+        "verdict_mode": mode,
+        "principle": payload.get("principle", ""),
+    }
+    if mode == "binary":
+        profile["verdicts"] = payload.get("verdicts") or [
+            {"key": "pass", "label": "通过"},
+            {"key": "fail", "label": "不通过"},
+            {"key": "not_collected", "label": "未采集"},
+        ]
+        profile["report"] = payload.get("report") or {
+            "group_by": "category",
+            "show": ["qid", "category", "orig", "question", "expected", "verdict", "reason", "answer"],
+        }
+        profile["summary_lines"] = payload.get("summary_lines") or []
+    else:
+        profile["dimensions"] = payload.get("dimensions") or []
+        profile["thresholds"] = payload.get("thresholds") or {"pass": 85, "conditional": 70}
+        profile["deduction_hints"] = payload.get("deduction_hints") or {}
+        profile["attribution"] = payload.get("attribution") or {}
+    for key in ("note",):
+        if key in payload:
+            profile[key] = payload[key]
+    sha = write_profile(name, profile)
+    write_profile_index()
+    return {"name": name, "version": profile["version"], "sha256": sha, "created": True}
+
+
 def save_profile_version(name, payload):
+    name = assert_profile_name(name)
     profile, _, _ = load_profile(name)
     errors = validate_profile(profile, name)
     if errors:
@@ -612,6 +812,9 @@ def save_profile_version(name, payload):
     m = re.match(r"^(.*)-v(\d+)$", name)
     base, num = (m.group(1), int(m.group(2))) if m else (name, 1)
     new_name = "%s-v%d" % (base, num + 1)
+    while profile_exists(new_name):
+        num += 1
+        new_name = "%s-v%d" % (base, num + 1)
     updated = dict(profile)
     for key in ("scene", "version", "principle", "verdict_mode", "verdicts", "report",
                 "summary_lines", "dimensions", "thresholds", "deduction_hints", "attribution", "note"):
@@ -619,15 +822,9 @@ def save_profile_version(name, payload):
             updated[key] = payload[key]
     updated["name"] = new_name
     updated["version"] = "v%d" % (num + 1)
-    errors = validate_profile(updated, "")
-    if errors:
-        raise ValueError("新 profile 校验失败: " + "; ".join(errors))
-    base_dir = Path(load_config()["paths"]["profiles"])
-    text = json.dumps(updated, ensure_ascii=False, indent=1)
-    (base_dir / (new_name + ".json")).write_text(text, encoding="utf-8")
-    # JSON 也是合法 YAML；无 pyyaml 环境下仍保证双版存在且同构。
-    (base_dir / (new_name + ".yaml")).write_text(text, encoding="utf-8")
-    return {"name": new_name, "version": updated["version"], "sha256": profile_sha256(new_name)}
+    sha = write_profile(new_name, updated, overwrite=False)
+    write_profile_index()
+    return {"name": new_name, "version": updated["version"], "sha256": sha, "created": True}
 
 
 start_background()

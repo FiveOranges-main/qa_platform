@@ -67,6 +67,7 @@ Copy-Item config/platform.example.json config/platform.json
 |---|---|
 | `QA_COOKIE` | 被测问答站 Cookie |
 | `K3_COOKIE` | 取数站 Cookie |
+| `QA_MODEL_PROVIDER` | 模型协议：`openai`（默认）/ `azure` / `generic` |
 | `QA_MODEL_API_URL` | 模型 chat/completions 地址 |
 | `QA_MODEL_API_KEY` | 模型 API Key |
 | `QA_MODEL_NAME` | 模型名 |
@@ -74,6 +75,9 @@ Copy-Item config/platform.example.json config/platform.json
 | `QA_ASSISTANT_REF` | 被测助手标识，可选；也可从 cURL 解析 |
 | `QA_SERVER_HOST` | 服务监听地址，默认 `127.0.0.1` |
 | `QA_SERVER_PORT` | 服务端口，默认 `8765` |
+| `QA_API_TOKEN` | 平台 API Token；设置后 API/报告需要鉴权 |
+| `QA_ALLOWED_ORIGINS` | CORS 白名单，逗号分隔；为空表示只允许同源 |
+| `QA_LOCK_TTL_SECONDS` | 账号锁租约秒数，默认 `300` |
 
 设置示例：
 
@@ -83,6 +87,7 @@ $env:K3_COOKIE = "..."
 $env:QA_MODEL_API_URL = "..."
 $env:QA_MODEL_API_KEY = "..."
 $env:QA_MODEL_NAME = "..."
+$env:QA_API_TOKEN = "..."
 ```
 
 ---
@@ -197,9 +202,25 @@ http://127.0.0.1:8765/
 | POST | `/api/tasks/<id>/cancel` | 取消 |
 | GET | `/api/tasks/<id>/view-data` | 前端用例视图数据 |
 | GET | `/api/tasks/<id>/events` | 事件存证 |
+| GET | `/api/tasks/<id>/review-queue` | 获取拓展审核队列 |
 | GET | `/tasks/<id>/report` | 打开 HTML 报告 |
-| GET | `/api/profiles` | profile 列表 |
+| GET | `/api/profiles` | profile 列表与版本历史 |
+| POST | `/api/profiles/create` | 从零新增 profile |
 | POST | `/api/profiles` | 保存 profile 新版本 |
+
+启用 `QA_API_TOKEN` 后，除 `/api/health` 和静态页面外，所有接口和报告都需要携带：
+
+```text
+Authorization: Bearer <QA_API_TOKEN>
+```
+
+报告链接也可用 query 参数：
+
+```text
+/tasks/<id>/report?token=<QA_API_TOKEN>
+```
+
+前端顶部的 Token 输入框会保存到浏览器 `localStorage`，后续请求自动携带。
 
 确认示例：
 
@@ -439,12 +460,14 @@ CREATED → VALIDATING → [EXPANDING] → COLLECTING → SCORING → REPORTING 
 
 ## 11. 当前限制
 
-- 前端尚未提供确认 / 审核 / 续跑 / 取消按钮，需要调 API。
-- 服务重启后，只有 `COLLECTING` 状态会自动重新入队，其他中间态可能卡住。
-- 取消任务不会终止已启动的子进程。
-- 服务没有鉴权，适合内网/本机使用。
-- 模型协议目前按 OpenAI-compatible 实现。
+代码层面的主要缺口已补齐：前端闸门操作、重启恢复、API Token 鉴权、子进程取消、账号锁租约、任务详情动态化、profile 版本索引、模型 provider adapter 均已实现。
+
+剩余主要是环境/数据依赖：
+
 - 锚题文件目前是模板占位符，正式使用前需替换。
 - 真采集、取数拓展和模型判读需要真实凭证，仓库内未做线上实跑。
+- 原始 score 报告缺失，无法做逐字无损验收。
+- `BUDGET_EXCEEDED` / HTTP 500 / watchdog 需要真实异常场景验证。
+- 生产部署仍建议补数据库备份、审计日志和对外 HTTPS 网关。
 
 更详细的技术交接见 [`HANDOFF.md`](./HANDOFF.md)。

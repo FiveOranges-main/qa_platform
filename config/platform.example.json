@@ -14,9 +14,11 @@
     "gap_seconds": 15,
     "fail_limit": 3,
     "probe_interval": 60,
-    "watchdog_max_retries": 3
+    "watchdog_max_retries": 3,
+    "lock_ttl_seconds": 300
   },
   "model": {
+    "provider": "openai",
     "api_url": "${QA_MODEL_API_URL}",
     "api_key_env": "QA_MODEL_API_KEY",
     "name": "${QA_MODEL_NAME}",
@@ -27,6 +29,8 @@
   },
   "server": {
     "host": "127.0.0.1",
-    "port": 8765
+    "port": 8765,
+    "api_token": "${QA_API_TOKEN}",
+    "allowed_origins": []
   }
 }

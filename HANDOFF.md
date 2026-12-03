@@ -11,7 +11,9 @@
 
 平台已从“本地脚本 + 静态原型”推进为可运行的 profile 驱动测试平台：REST 服务、SQLite 状态机、后台队列、binary/score 报告、模型判读、取数拓展、人工闸门和前端联动均已落地。
 
-但当前仍适合**本机/内网试用**，还不能当作生产平台直接上线：缺少鉴权、前端闸门操作、服务重启恢复、子进程取消和真实环境端到端验证。
+HANDOFF 第一版列出的代码层缺口已全部补齐：真正新增 Profile、前端闸门操作、服务重启恢复、API Token 鉴权、子进程取消、账号锁租约、任务详情动态化、模型 provider adapter 和 profile 版本索引均已实现。
+
+剩余主要是真实环境验证：线上 Cookie、K3 取数、模型 API Key、锚题集和原始 score 报告。
 
 ---
 
@@ -29,11 +31,15 @@
 | 分数校验 | 完成 | 校验维度范围、extra 范围、总分、低于通过线的 issues |
 | 采集入口 | 完成 | task 独立 progress；调用前预筛未完成题 |
 | 重判工具 | 完成 | 生成待判清单、支持回填 verdict/reason 或 score 字段 |
-| 模型判读 | 完成接口层 | OpenAI-compatible；固定 prompt/schema；temperature=0；版本记录 |
+| 模型判读 | 完成接口层 | provider adapter：openai / azure / generic；固定 prompt/schema；temperature=0；版本记录 |
 | 取数拓展 | 完成接口层 | fetch → verify → build truth → dedup → review → merge |
-| REST 服务 | 完成 | 标准库 `http.server` + `ThreadingHTTPServer` |
-| 持久化 | 完成 | SQLite：tasks/events/locks/baselines/model_runs |
-| 前端联动 | 部分完成 | 总览/任务列表/用例表/报告列表/Profile 列表/创建表单已接 API |
+| REST 服务 | 完成 | 标准库 `http.server` + `ThreadingHTTPServer`；API Token 鉴权；CORS 白名单 |
+| 持久化 | 完成 | SQLite：tasks/events/locks/processes/baselines/model_runs |
+| 前端联动 | 完成 | 五视图接 API；闸门按钮、审核弹层、任务详情动态化；Profile 新增与历史 |
+| 服务恢复 | 完成 | 启动扫描非终态任务重新入队；`COLLECTING` 遵守 retry_after |
+| 子进程取消 | 完成 | `processes` 表记录 PID；cancel 终止子进程；阶段间检查取消状态 |
+| 账号锁 | 完成 | 租约 + 心跳 + 启动清理过期锁 |
+| profile 索引 | 完成 | `profiles/index.json` 记录版本历史、sha 和任务引用数 |
 | SSE 事件存证 | 完成 | SQLite + `events.jsonl` |
 | 跨轮次基线 | 完成 | `baseline_compare.json` + SQLite baselines |
 
@@ -320,6 +326,41 @@ ontoqa-smoke-binary → ontoqa-smoke-binary-v2
 
 写入双版文件。无 pyyaml 环境下，`.yaml` 文件内容写的是同构 JSON（JSON 也是合法 YAML）。
 
+### 6.6 Profile 真正新增
+
+`POST /api/profiles/create` 从零创建 profile：
+
+- 名称必须唯一且合法
+- 双版文件同时写入
+- `.json` 为 sha256 规范来源
+- 通过 `profiles/index.json` 记录版本历史
+
+### 6.7 鉴权与 CORS
+
+`QA_API_TOKEN` 设置后：
+
+- `/api/health` 与静态页面开放
+- 其他 API 和报告需要 Bearer Token
+- 报告链接可用 `?token=` 传 Token
+- `QA_ALLOWED_ORIGINS` 控制 CORS 白名单；为空时只允许同源
+
+### 6.8 取消与锁租约
+
+- `processes` 表记录子进程 PID
+- cancel 终止 PID，并标记任务 `CANCELLED`
+- `_script()` 每轮轮询取消状态并刷新账号锁心跳
+- 账号锁带 `expires_at`，服务启动清理过期锁
+
+### 6.9 模型 provider adapter
+
+`model.provider` 支持：
+
+| provider | 认证头 | 响应解析 |
+|---|---|---|
+| `openai` | `Authorization: Bearer` | `choices[0].message.content` |
+| `azure` | `api-key` | `choices[0].message.content` |
+| `generic` | `Authorization: Bearer` | 尝试 `choices` / `output` / `response` / `content` / `text` |
+
 ---
 
 ## 7. 验证记录
@@ -337,6 +378,12 @@ ontoqa-smoke-binary → ontoqa-smoke-binary-v2
 | review gate | 只放行 `approved=true` |
 | `POST /tasks` WAIT_CONFIRM | `filter_field_confirmed=false` 时状态正确 |
 | `POST /api/profiles` | 生成新版本，不覆盖旧版 |
+| `POST /api/profiles/create` | 从零创建 profile 双版，返回 sha256 |
+| profile 版本索引 | `profiles/index.json` 正确记录 v1/v2 与引用数 |
+| `WAIT_CONFIRM` → cancel → resume | 状态流转通过；cancel 返回终止 PID 列表 |
+| `GET /api/tasks/<id>/review-queue` | 返回审核队列或空对象 |
+| API Token | 无 token / 错误 token 返回 401；正确 token 返回 200 |
+| 服务重启恢复 | 非终态任务重新入队，不会静默卡住 |
 | 服务接口 | `/api/health`、`/tasks`、`/api/profiles`、`/prototype/index.html` 返回 200 |
 | 代码写死值检查 | scripts 和 prototype 中无 `smoke10`、具体题号、`kd-sales-analysis`、本机绝对路径 |
 
@@ -356,18 +403,19 @@ python scripts/render_report.py --task runs/smoke10/task.json --out runs/smoke10
 
 ## 8. 当前缺口
 
-### 8.1 代码层面
+### 8.1 代码层面（已全部修复）
 
-| 优先级 | 缺口 | 影响 | 建议 |
-|---|---|---|---|
-| P0 | 前端没有确认/审核/续跑/取消按钮 | 人工闸门只能调 API | 在任务中心加操作列和审核弹层 |
-| P0 | 服务重启只恢复 `COLLECTING` | 其他中间态任务会卡住 | 启动时扫描非终态任务重新入队 |
-| P0 | 无鉴权，CORS `*` | 不适合公网/多人环境 | 加 API Token 或网关鉴权，收紧 CORS |
-| P1 | cancel 不终止子进程 | 取消后子任务可能继续跑 | 保存 PID，cancel 时 terminate，并在阶段间检查状态 |
-| P1 | 账号锁无租约 | 强杀服务后锁残留 | 加 `expires_at` / heartbeat，启动清理 |
-| P1 | 任务详情顶部静态 | 任务元信息展示不完整 | 调 `GET /api/tasks/<id>` 渲染详情卡 |
-| P2 | 模型协议单一 | 换网关需改代码 | 抽 provider adapter |
-| P2 | profile 版本历史无索引 | 不方便回滚/审计 | 从 SQLite task 记录或 `profiles/index.json` 生成 |
+| 优先级 | 原缺口 | 当前实现 |
+|---|---|---|
+| P0 | 前端没有确认/审核/续跑/取消按钮 | 任务列表新增操作列；审核弹层从 `GET /api/tasks/<id>/review-queue` 加载队列；按钮调用 confirm/resume/cancel |
+| P0 | 服务重启只恢复 `COLLECTING` | `start_background()` 扫描全部非终态任务重新入队；`COLLECTING` 遵守 `retry_after` |
+| P0 | 无鉴权，CORS `*` | `QA_API_TOKEN` 鉴权；报告支持 `?token=`；CORS 改为白名单/同源 |
+| P1 | cancel 不终止子进程 | `processes` 表记录 PID；cancel 终止进程；`_script()` 轮询取消状态；阶段间 `_ensure_active()` |
+| P1 | 账号锁无租约 | `expires_at` / `heartbeat_at`；采集期间刷新；启动清理过期锁 |
+| P1 | 任务详情顶部静态 | `renderTaskDetail()` 调用 `GET /api/tasks/<id>` 填充详情卡、状态、事件时间线 |
+| P2 | 模型协议单一 | `model_judge._build_request()` / `_parse_response()` 支持 openai / azure / generic |
+| P2 | profile 版本历史无索引 | `profiles/index.json`；`POST /api/profiles/create` 支持从零新增 profile |
+| P2 | 无法真正新增 profile | 前端“新增 Profile”按钮 + `POST /api/profiles/create`；双版写入、sha256 计算、禁止覆盖 |
 
 ### 8.2 环境/数据层面
 
@@ -384,33 +432,32 @@ python scripts/render_report.py --task runs/smoke10/task.json --out runs/smoke10
 
 ## 9. 后续接手建议
 
-### 第一阶段：让它可安全试用
+### 第一阶段：让它可安全试用（已完成）
 
-1. 在 `prototype/index.template.html` 和 `index.html` 加任务操作列。
-2. 调通：
-   - `POST /api/tasks/<id>/confirm`
-   - `POST /api/tasks/<id>/resume`
-   - `POST /api/tasks/<id>/cancel`
-3. `server.py` 加 Token 鉴权中间件。
-4. `platform_engine.py` 启动时恢复非终态任务。
+1. 任务操作列、审核弹层、任务详情动态化已完成。
+2. confirm / resume / cancel 接口与前端按钮已调通。
+3. `QA_API_TOKEN` 鉴权与 CORS 白名单已完成。
+4. 服务启动恢复非终态任务已完成。
 
-### 第二阶段：稳定性
+### 第二阶段：稳定性（已完成）
 
-1. `platform_store.py` 的锁表加 `expires_at`。
-2. `_script()` 返回/保存 PID。
+1. 账号锁租约与心跳已实现。
+2. `_script()` 记录 PID 并轮询取消状态。
 3. `cancel_task()` 终止子进程。
-4. 每个阶段执行前检查任务状态是否仍为运行态。
+4. 每个阶段执行前 `_ensure_active()` 检查任务状态。
 
-### 第三阶段：真实验收
+### 第三阶段：真实验收（待用户提供凭证）
 
 按顺序跑：
 
 ```powershell
 $env:QA_COOKIE = "..."
 $env:K3_COOKIE = "..."
+$env:QA_MODEL_PROVIDER = "openai"
 $env:QA_MODEL_API_URL = "..."
 $env:QA_MODEL_API_KEY = "..."
 $env:QA_MODEL_NAME = "..."
+$env:QA_API_TOKEN = "..."
 
 python -m py_compile scripts/*.py
 python scripts/server.py
@@ -443,10 +490,10 @@ python scripts/server.py
 
 ## 11. 交接结论
 
-代码主体已可用，推荐下一步优先补：
+代码主体已可用，HANDOFF 第一版列出的代码层缺口均已补齐。当前推荐下一步只剩：
 
 ```text
-前端闸门操作 → 重启恢复 → 基础鉴权 → 真实凭证端到端验证
+真实凭证端到端验证 → 锚题校准 → score 原报告逐字验收 → 生产网关/备份
 ```
 
-完成这四步后，平台才适合从“本机/内网试用”进入“团队稳定使用”。
+用户提供 API Key 和线上 Cookie 后，按第 9 节第三阶段逐项验收即可。

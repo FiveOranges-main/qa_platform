@@ -75,8 +75,10 @@ def load_config() -> dict:
     cfg["execution"].setdefault("fail_limit", int(os.environ.get("QA_FAIL_LIMIT", "3")))
     cfg["execution"].setdefault("probe_interval", int(os.environ.get("QA_PROBE_INTERVAL", "60")))
     cfg["execution"].setdefault("watchdog_max_retries", int(os.environ.get("QA_WATCHDOG_MAX_RETRIES", "3")))
+    cfg["execution"].setdefault("lock_ttl_seconds", int(os.environ.get("QA_LOCK_TTL_SECONDS", "300")))
 
     cfg.setdefault("model", {})
+    cfg["model"].setdefault("provider", os.environ.get("QA_MODEL_PROVIDER", "openai"))
     cfg["model"].setdefault("api_url", os.environ.get("QA_MODEL_API_URL", ""))
     cfg["model"].setdefault("api_key_env", os.environ.get("QA_MODEL_API_KEY_ENV", "QA_MODEL_API_KEY"))
     cfg["model"].setdefault("name", os.environ.get("QA_MODEL_NAME", ""))
@@ -88,11 +90,19 @@ def load_config() -> dict:
     cfg.setdefault("server", {})
     cfg["server"].setdefault("host", os.environ.get("QA_SERVER_HOST", "127.0.0.1"))
     cfg["server"].setdefault("port", int(os.environ.get("QA_SERVER_PORT", "8765")))
+    cfg["server"].setdefault("api_token", os.environ.get("QA_API_TOKEN", ""))
+    cfg["server"].setdefault(
+        "allowed_origins",
+        [x.strip() for x in os.environ.get("QA_ALLOWED_ORIGINS", "").split(",") if x.strip()],
+    )
 
     for section in ("skills", "paths", "model"):
         for k, v in list(cfg[section].items()):
             if isinstance(v, str):
                 cfg[section][k] = _expand(v, root)
+    token = cfg["server"].get("api_token")
+    if isinstance(token, str):
+        cfg["server"]["api_token"] = _ENV_REF.sub(lambda m: os.environ.get(m.group(1), ""), token)
     return cfg
 
 

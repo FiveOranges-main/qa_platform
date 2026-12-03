@@ -21,6 +21,33 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
 
+    def _server_cfg(self):
+        return load_config()["server"]
+
+    def _cors_origin(self):
+        origin = self.headers.get("Origin")
+        if not origin:
+            return None
+        allowed = self._server_cfg().get("allowed_origins") or []
+        return origin if origin in allowed else None
+
+    def _authorized(self, query=""):
+        token = self._server_cfg().get("api_token")
+        if not token:
+            return True
+        auth = self.headers.get("Authorization", "")
+        provided = auth[7:].strip() if auth.startswith("Bearer ") else ""
+        if not provided:
+            provided = (parse_qs(query).get("token") or [""])[0]
+        return provided == token
+
+    def _require_auth(self, path, query=""):
+        if path in ("/api/health", "/health"):
+            return True
+        if path in ("/", "/prototype", "/prototype/index.html") or path.startswith(("/assets/", "/prototype/")):
+            return True
+        return self._authorized(query)
+
     def _send(self, code, body, content_type="application/json; charset=utf-8"):
         if isinstance(body, (dict, list)):
             body = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -29,9 +56,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+        origin = self._cors_origin()
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
         self.end_headers()
         self.wfile.write(body)
 
@@ -53,6 +83,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         path = unquote(parts.path).rstrip("/") or "/"
         try:
+            if not self._require_auth(path, parts.query):
+                return self._json(401, {"error": "unauthorized"})
             if path in ("/api/health", "/health"):
                 return self._json(200, {"ok": True, "tasks": len(store.list_tasks())})
             if path in ("/api/tasks", "/tasks"):
@@ -74,6 +106,10 @@ class Handler(BaseHTTPRequestHandler):
                     data = (rd / "results.json")
                 elif what == "events":
                     return self._json(200, store.events(task_id))
+                elif what == "review-queue":
+                    data = (rd / "review_queue.json")
+                    if not data.exists():
+                        data = (rd / "pending_rejudge.json")
                 elif what == "view-data":
                     return self._json(200, engine.view_data(task_id))
                 else:
@@ -97,10 +133,14 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         path = unquote(parts.path).rstrip("/") or "/"
         try:
+            if not self._require_auth(path, parts.query):
+                return self._json(401, {"error": "unauthorized"})
             body = self._body()
             if path in ("/api/tasks", "/tasks"):
                 result = engine.create_task(body)
                 return self._json(201 if not result.get("existing") else 200, result)
+            if path in ("/api/profiles/create", "/profiles/create"):
+                return self._json(201, engine.create_profile(body))
             if path in ("/api/profiles", "/profiles"):
                 return self._json(200, engine.save_profile_version(body.get("name", ""), body))
             if path.startswith("/api/tasks/"):

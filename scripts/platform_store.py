@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
+import signal
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 from platform_config import load_config, run_dir
@@ -58,7 +61,19 @@ def init_db():
         CREATE TABLE IF NOT EXISTS account_locks(
           account TEXT PRIMARY KEY,
           task_id TEXT NOT NULL,
-          acquired_at TEXT NOT NULL
+          acquired_at TEXT NOT NULL,
+          expires_at REAL,
+          heartbeat_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS processes(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          task_id TEXT NOT NULL,
+          script TEXT NOT NULL,
+          pid INTEGER NOT NULL,
+          started_at TEXT NOT NULL,
+          ended_at TEXT,
+          status TEXT DEFAULT 'running',
+          returncode INTEGER
         );
         CREATE TABLE IF NOT EXISTS baselines(
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -76,6 +91,14 @@ def init_db():
           created_at TEXT NOT NULL
         );
         """)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(account_locks)")}
+        for col, decl in (("expires_at", "REAL"), ("heartbeat_at", "TEXT")):
+            if col not in cols:
+                conn.execute("ALTER TABLE account_locks ADD COLUMN %s %s" % (col, decl))
+        conn.execute("DELETE FROM account_locks WHERE expires_at IS NOT NULL AND expires_at < ?",
+                     (time.time(),))
+        conn.execute("UPDATE processes SET status='interrupted', ended_at=? WHERE status='running'",
+                     (now(),))
 
 
 def _row(row):
@@ -152,21 +175,74 @@ def events(task_id, limit=200):
     return [dict(r) for r in reversed(rows)]
 
 
-def acquire_lock(account, task_id):
+def acquire_lock(account, task_id, ttl_seconds=300):
     if not account:
         return True, "无账号锁"
+    expires = time.time() + ttl_seconds
     with _LOCK, connect() as conn:
+        conn.execute("DELETE FROM account_locks WHERE expires_at IS NOT NULL AND expires_at < ?",
+                     (time.time(),))
         row = conn.execute("SELECT task_id FROM account_locks WHERE account=?", (account,)).fetchone()
         if row and row["task_id"] != task_id:
             return False, "账号 %s 正被任务 %s 占用" % (account, row["task_id"])
-        conn.execute("INSERT OR REPLACE INTO account_locks(account,task_id,acquired_at) VALUES(?,?,?)",
-                     (account, task_id, now()))
-    return True, "已获取账号锁"
+        conn.execute(
+            "INSERT OR REPLACE INTO account_locks(account,task_id,acquired_at,expires_at,heartbeat_at) "
+            "VALUES(?,?,?,?,?)", (account, task_id, now(), expires, now()))
+    return True, "已获取账号锁（%ss 租约）" % ttl_seconds
+
+
+def refresh_lock(task_id, ttl_seconds=300):
+    with _LOCK, connect() as conn:
+        conn.execute("UPDATE account_locks SET expires_at=?, heartbeat_at=? WHERE task_id=?",
+                     (time.time() + ttl_seconds, now(), task_id))
+
+
+def cleanup_expired_locks():
+    with _LOCK, connect() as conn:
+        conn.execute("DELETE FROM account_locks WHERE expires_at IS NOT NULL AND expires_at < ?",
+                     (time.time(),))
 
 
 def release_lock(task_id):
     with _LOCK, connect() as conn:
         conn.execute("DELETE FROM account_locks WHERE task_id=?", (task_id,))
+
+
+def is_cancelled(task_id):
+    row = get_task(task_id)
+    return bool(row and row["state"] == "CANCELLED")
+
+
+def add_process(task_id, script, pid):
+    with _LOCK, connect() as conn:
+        conn.execute("INSERT INTO processes(task_id,script,pid,started_at,status) VALUES(?,?,?,?,'running')",
+                     (task_id, str(script), int(pid), now()))
+
+
+def finish_process(pid, returncode, status="done"):
+    with _LOCK, connect() as conn:
+        conn.execute("UPDATE processes SET ended_at=?,status=?,returncode=? WHERE pid=? AND status='running'",
+                     (now(), status, returncode, int(pid)))
+
+
+def active_processes(task_id):
+    with _LOCK, connect() as conn:
+        rows = conn.execute("SELECT id,script,pid,started_at FROM processes WHERE task_id=? AND status='running'",
+                            (task_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def terminate_processes(task_id):
+    stopped = []
+    for p in active_processes(task_id):
+        pid = int(p["pid"])
+        try:
+            os.kill(pid, signal.SIGTERM)
+            stopped.append(pid)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+        finish_process(pid, None, "cancelled")
+    return stopped
 
 
 def save_baseline(task_id, qid, payload):

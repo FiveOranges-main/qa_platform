@@ -97,8 +97,10 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
 <div class="top">
   <div class="logo">Q</div><div class="brand">QA Platform</div><span class="tag">原型 · 前端演示</span>
   <div class="sp"></div>
-  <div class="env"><span class="dot"></span>被测站 chatbox.smshj.com</div>
-  <div class="avatar">龙</div>
+  <div class="env"><span class="dot"></span>API Token
+    <input id="apiToken" type="password" placeholder="如已启用" style="width:150px;padding:4px 8px;font-size:11.5px" onchange="saveApiToken()">
+  </div>
+  <div class="avatar">QA</div>
 </div>
 <div class="wrap">
 <aside class="side">
@@ -126,8 +128,8 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
   </div>
   <div class="card">
     <h3>最近任务</h3>
-    <table><thead><tr><th>任务</th><th>流程</th><th>Profile</th><th>状态</th><th>进度</th><th>时间</th></tr></thead><tbody id="recentRows">
-      <tr><td colspan="6" class="muted">加载中…</td></tr>
+    <table><thead><tr><th>任务</th><th>流程</th><th>Profile</th><th>状态</th><th>进度</th><th>时间</th><th>操作</th></tr></thead><tbody id="recentRows">
+      <tr><td colspan="7" class="muted">加载中…</td></tr>
     </tbody></table>
   </div>
   <div class="card">
@@ -144,21 +146,22 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
   <h1>任务中心</h1><p class="sub">任务状态与执行详情 · 点击用例展开判定依据</p>
   <div class="card">
     <div class="head">
-      <div><div style="font-size:15px;font-weight:600">任务详情</div><div class="hint mono">选择任务后由后端接口填充</div></div>
-      <div class="sp"></div><span class="badge b-info">加载中</span>
+      <div><div style="font-size:15px;font-weight:600" id="tdTaskTitle">任务详情</div><div class="hint mono" id="tdTaskMeta">选择任务后由后端接口填充</div></div>
+      <div class="sp"></div><span class="badge b-info" id="tdTaskState">加载中</span>
+      <span id="tdTaskActions"></span>
     </div>
     <div class="kv">
-      <div><b>流程</b>—</div><div><b>被测助手</b>—</div>
-      <div><b>创建时间</b>—</div><div><b>状态</b>—</div>
+      <div><b>流程</b><span id="tdTaskFlow">—</span></div><div><b>被测助手</b><span id="tdTaskTarget">—</span></div>
+      <div><b>创建时间</b><span id="tdTaskCreated">—</span></div><div><b>状态</b><span id="tdTaskStatus">—</span></div>
     </div>
   </div>
   <div class="card">
     <h3>阶段耗时</h3>
     <div class="phase"><i style="background:var(--blue);width:3%"></i><i style="background:var(--purple);width:82%"></i><i style="background:var(--amber);width:9%"></i><i style="background:var(--green);width:6%"></i></div>
-    <div class="legend"><span><i style="background:var(--blue)"></i>接入 2s</span><span><i style="background:var(--purple)"></i>采集 415s</span><span><i style="background:var(--amber)"></i>判定 45s</span><span><i style="background:var(--green)"></i>报告 1s</span></div>
+    <div class="legend" id="taskPhase"><span>选择任务后显示事件时间线</span></div>
   </div>
   <div class="card">
-    <h3>用例结果 <span class="hint">10 条 · 通过 10 / 不通过 0 / 未采集 0</span></h3>
+    <h3>用例结果 <span class="hint" id="caseSummary">—</span></h3>
     <table><thead><tr><th>题号</th><th>分类</th><th>测试问题</th><th>判定</th><th>耗时</th><th>字数</th><th></th></tr></thead><tbody id="caseRows"></tbody></table>
   </div>
 </section>
@@ -176,29 +179,9 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
 </section>
 
 <section class="view" id="v-profile">
-  <h1>Profile 管理</h1><p class="sub">Profile 是唯一口径来源 · 换用例集即换 profile，脚本不动</p>
-  <div class="prof-grid" id="profileGrid">
-    <div class="prof">
-      <div class="nm">ontoqa-smoke-binary <span class="badge b-info">binary</span> <span class="sp" style="flex:1"></span><button class="btn ghost" style="padding:5px 11px;font-size:11.5px" onclick="editProf('binary')">编辑</button></div>
-      <div class="desc">冒烟测试二元判定。通过 / 不通过 / 未采集，只看题面问到的范围。</div>
-      <div class="hint">version v1 · 10 条用例在用</div>
-      <table style="margin-top:12px"><tbody>
-        <tr><td>判定模式</td><td class="mono">binary</td></tr>
-        <tr><td>分组</td><td class="mono">category</td></tr>
-        <tr><td>展示字段</td><td class="mono">qid / cat / orig / question / expected / verdict / reason / answer</td></tr>
-      </tbody></table>
-    </div>
-    <div class="prof">
-      <div class="nm">customer-faq-v5 <span class="badge b-purple">score</span> <span style="flex:1"></span><button class="btn ghost" style="padding:5px 11px;font-size:11.5px" onclick="editProf('score')">编辑</button></div>
-      <div class="desc">客服 FAQ 五维打分：覆盖 45 / 事实 25 / 对客 20 / 合规 10 / 额外 0~−10。阈值 85 / 70。</div>
-      <div class="hint">version v5 · 175 题历史 · 当前 score 分支未接入</div>
-      <table style="margin-top:12px"><tbody>
-        <tr><td>判定模式</td><td class="mono">score</td></tr>
-        <tr><td>维度</td><td class="mono">cover / fact / view / comp / extra</td></tr>
-        <tr><td>阈值</td><td class="mono">pass 85 / conditional 70</td></tr>
-      </tbody></table>
-    </div>
-  </div>
+  <div class="head"><div><h1>Profile 管理</h1><p class="sub">Profile 是唯一口径来源 · 换用例集即换 profile，脚本不动</p></div>
+    <div class="sp"></div><button class="btn" onclick="openNewProf()">＋ 新增 Profile</button></div>
+  <div class="prof-grid" id="profileGrid"><div class="muted">加载中…</div></div>
   <div class="card" style="margin-top:16px">
     <h3>版本冻结</h3>
     <p class="muted" style="margin:0">task.json 记录 profile 名称、版本与文件 sha256。profile 随时可调，但老任务永远按当时口径复现。本次 sha256 前缀 <span class="mono">4da5a32af3e1</span>。</p>
@@ -214,17 +197,32 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
     <div class="ver" id="pmVer"></div>
     <div class="form-grid">
       <div class="fld"><label>名称（英文短名）</label><input id="pmName"></div>
-      <div class="fld"><label>版本号</label><input id="pmVersion"></div>
+      <div class="fld"><label>判定模式</label><select id="pmMode" onchange="syncProfMode()"><option value="binary">binary</option><option value="score">score</option></select></div>
     </div>
+    <div class="fld"><label>版本号</label><input id="pmVersion"></div>
     <div class="fld"><label>场景</label><input id="pmScene"></div>
     <div class="fld"><label>判定原则（注入给判读者的口径）</label><textarea id="pmPrinciple"></textarea></div>
     <div class="fld" id="pmDimsBox"><label>判定维度（key / 名称 / 满分）</label><div id="pmDims"></div></div>
     <div class="fld"><label>判定阈值（score 模式）</label><input id="pmThreshold" placeholder="pass: 85 · conditional: 70"></div>
-    <div class="note">保存将生成新版本（v+1），并重新计算 sha256。当前已有任务不受影响。</div>
+    <div class="note" id="pmNote">保存将生成新版本（v+1），并重新计算 sha256。当前已有任务不受影响。</div>
     <div style="display:flex;gap:10px;align-items:center">
-      <button class="btn" onclick="saveProf()">保存为新版本</button>
+      <button class="btn" id="pmSaveBtn" onclick="saveProf()">保存为新版本</button>
       <button class="btn ghost" onclick="closeProf()">取消</button>
       <span class="hint" id="pmMsg"></span>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="reviewMask">
+  <div class="modal">
+    <span class="x" onclick="closeReview()">×</span>
+    <h3>审核拓展用例</h3>
+    <div class="hint" id="reviewSub">任务：</div>
+    <div class="fld"><label>审核结果 JSON（把 approved 改为 true/false）</label><textarea id="reviewText" style="min-height:260px"></textarea></div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <button class="btn" onclick="submitReview()">提交审核</button>
+      <button class="btn ghost" onclick="closeReview()">取消</button>
+      <span class="hint" id="reviewMsg"></span>
     </div>
   </div>
 </div>
@@ -331,17 +329,52 @@ const PROF={
     history:[['v5','2026-10-28','当前 · 175 题','—'],['v4','2026-10-20','机械评分，已废弃','—']]}
 };
 let curKey='binary';
+function defaultDims(mode){
+  return mode==='binary'
+    ? [['pass','通过','—'],['fail','不通过','—'],['not_collected','未采集','—']]
+    : [['cover','覆盖 cover','45'],['fact','事实 fact','25'],['view','对客 view','20'],['comp','合规 comp','10'],['extra','额外 extra','0~-10']];
+}
+function isNewProf(){return curKey==='__new__'}
+function dimRows(dims){
+  return dims.map((d,i)=>`<div class="dimrow"><input value="${esc(d[0])}" data-d="0" data-i="${i}" placeholder="key"><input value="${esc(d[1])}" data-d="1" data-i="${i}" placeholder="名称"><input value="${esc(d[2])}" data-d="2" data-i="${i}" placeholder="满分"></div>`).join('');
+}
+function syncProfMode(){
+  const mode=document.getElementById('pmMode').value;
+  if(isNewProf())document.getElementById('pmDims').innerHTML=dimRows(defaultDims(mode));
+  document.getElementById('pmThreshold').style.display=mode==='score'?'block':'none';
+  document.getElementById('pmNote').textContent=isNewProf()
+    ? '将创建全新的 profile 双版文件；名称必须唯一，且不能覆盖已有 profile。'
+    : '保存将生成新版本（v+1），并重新计算 sha256。当前已有任务不受影响。';
+  document.getElementById('pmSaveBtn').textContent=isNewProf()?'创建 Profile':'保存为新版本';
+}
+function openNewProf(){
+  curKey='__new__';
+  PROF[curKey]={name:'',version:'v1',scene:'',principle:'',mode:'score',
+    dims:defaultDims('score'),threshold:'pass: 85 · conditional: 70',history:[]};
+  document.getElementById('pmTitle').textContent='新增 Profile';
+  document.getElementById('pmName').value='';
+  document.getElementById('pmVersion').value='v1';
+  document.getElementById('pmMode').value='score';
+  document.getElementById('pmScene').value='';
+  document.getElementById('pmPrinciple').value='';
+  document.getElementById('pmThreshold').value='pass: 85 · conditional: 70';
+  document.getElementById('pmDims').innerHTML=dimRows(defaultDims('score'));
+  renderVer();syncProfMode();
+  document.getElementById('pmMsg').textContent='';
+  document.getElementById('profMask').classList.add('on');
+}
 function openProf(k){
   curKey=k;const p=PROF[k];
+  const mode=p.mode||(String((p.dims||[])[0]?.[2])==='—'?'binary':'score');
   document.getElementById('pmTitle').textContent='编辑 Profile · '+p.name;
   document.getElementById('pmName').value=p.name;
   document.getElementById('pmVersion').value=nextVer(p.version);
+  document.getElementById('pmMode').value=mode;
   document.getElementById('pmScene').value=p.scene;
   document.getElementById('pmPrinciple').value=p.principle;
   document.getElementById('pmThreshold').value=p.threshold;
-  document.getElementById('pmDims').innerHTML=p.dims.map((d,i)=>
-    `<div class="dimrow"><input value="${esc(d[0])}" data-d="0" data-i="${i}" placeholder="key"><input value="${esc(d[1])}" data-d="1" data-i="${i}" placeholder="名称"><input value="${esc(d[2])}" data-d="2" data-i="${i}" placeholder="满分"></div>`).join('');
-  renderVer();
+  document.getElementById('pmDims').innerHTML=dimRows(p.dims||[]);
+  renderVer();syncProfMode();
   document.getElementById('pmMsg').textContent='';
   document.getElementById('profMask').classList.add('on');
 }
@@ -349,62 +382,141 @@ function editProf(k){openProf(k)}
 function closeProf(){document.getElementById('profMask').classList.remove('on')}
 function nextVer(v){const m=String(v).match(/v(\d+)/);return 'v'+((m?+m[1]:0)+1)}
 function renderVer(){
-  const p=PROF[curKey];
-  document.getElementById('pmVer').innerHTML='<span class="hint">版本历史：</span>'+p.history.map(h=>
-    `<span class="v ${h[0]===p.version?'cur':''}" title="${esc(h[2])}">${esc(h[0])} · ${esc(h[1])}</span>`).join('');
+  const p=PROF[curKey];const hist=p.history||[];
+  document.getElementById('pmVer').innerHTML='<span class="hint">版本历史：</span>'+
+    (hist.length?hist.map(h=>`<span class="v ${h[0]===p.version?'cur':''}" title="${esc(h[2]||'')}">${esc(h[0])} · ${esc(h[1]||'')}</span>`).join(''):'<span class="hint">新 profile，暂无历史</span>');
 }
-function saveProf(){
-  const p=PROF[curKey];
-  const nv=document.getElementById('pmVersion').value.trim();
-  p.name=document.getElementById('pmName').value.trim();
-  p.scene=document.getElementById('pmScene').value.trim();
-  p.principle=document.getElementById('pmPrinciple').value.trim();
-  p.threshold=document.getElementById('pmThreshold').value.trim();
-  p.dims=[...document.querySelectorAll('#pmDims .dimrow')].map(row=>
-    [0,1,2].map(i=>row.querySelector(`[data-d="${i}"]`).value.trim()));
-  p.version=nv;
-  const sha=Math.random().toString(16).slice(2,14);
-  p.history.unshift([nv,'2026-11-30','当前 · 新版本',sha]);
-  renderVer();
-  document.getElementById('pmMsg').textContent='已保存 '+nv+' · sha256 '+sha+'（老任务仍用旧版）';
+function getApiToken(){try{return localStorage.getItem('qa_api_token')||''}catch(e){return ''}}
+function saveApiToken(){
+  try{localStorage.setItem('qa_api_token',document.getElementById('apiToken').value.trim())}catch(e){}
+  boot();
+}
+function reportUrl(taskId){
+  const t=getApiToken();
+  return '/tasks/'+encodeURIComponent(taskId)+'/report'+(t?'?token='+encodeURIComponent(t):'');
 }
 async function api(path,opts){
-  const r=await fetch(path,Object.assign({headers:{'Content-Type':'application/json'}},opts||{}));
+  const o=opts||{};
+  const headers=Object.assign({'Content-Type':'application/json'},o.headers||{});
+  const token=getApiToken();
+  if(token)headers.Authorization='Bearer '+token;
+  const r=await fetch(path,Object.assign({},o,{headers:headers}));
+  if(r.status===401)throw new Error('API Token 无效或未填写');
   const j=await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(j.error||('HTTP '+r.status));
   return j;
 }
+let TASKS={};
+let CURRENT_TASK_ID='';
 function stateBadge(s){
   const map={DONE:'b-pass',WAIT_CONFIRM:'b-wait',PAUSED:'b-wait',FAILED:'b-fail',CANCELLED:'b-fail'};
   return `<span class="badge ${map[s]||'b-info'}">${esc(s)}</span>`;
 }
+function taskActions(t){
+  const btns=[];
+  if(t.state==='WAIT_CONFIRM'){
+    btns.push(`<button class="btn ghost" style="padding:4px 8px;font-size:11px" onclick="event.stopPropagation();confirmTask('${esc(t.task_id)}')">确认</button>`);
+    btns.push(`<button class="btn ghost" style="padding:4px 8px;font-size:11px" onclick="event.stopPropagation();openReview('${esc(t.task_id)}')">审核</button>`);
+  }
+  if(['PAUSED','FAILED','CANCELLED'].includes(t.state)){
+    btns.push(`<button class="btn ghost" style="padding:4px 8px;font-size:11px" onclick="event.stopPropagation();resumeTask('${esc(t.task_id)}')">续跑</button>`);
+  }
+  if(['CREATED','VALIDATING','EXPANDING','COLLECTING','SCORING','REPORTING','PAUSED','WAIT_CONFIRM'].includes(t.state)){
+    btns.push(`<button class="btn ghost" style="padding:4px 8px;font-size:11px" onclick="event.stopPropagation();cancelTask('${esc(t.task_id)}')">取消</button>`);
+  }
+  return btns.join(' ')||'<span class="hint">—</span>';
+}
 function renderRecent(tasks){
   const el=document.getElementById('recentRows');if(!el)return;
-  el.innerHTML=tasks.map(t=>`<tr><td><b>${esc(t.title)}</b><div class="hint mono">task_id: ${esc(t.task_id)}</div></td>
+  TASKS=Object.fromEntries(tasks.map(t=>[t.task_id,t]));
+  el.innerHTML=tasks.map(t=>`<tr onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer"><td><b>${esc(t.title)}</b><div class="hint mono">task_id: ${esc(t.task_id)}</div></td>
     <td>${t.mode==='expand_and_run'?'拓展后执行':'仅执行'}</td>
     <td><span class="badge b-info">${esc(t.profile)}</span></td>
     <td>${stateBadge(t.state)}</td><td class="mono">${t.passed}/${t.case_count}</td>
-    <td class="muted">${esc(t.created_at)}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">暂无任务</td></tr>';
+    <td class="muted">${esc(t.created_at)}</td><td>${taskActions(t)}</td></tr>`).join('')||'<tr><td colspan="7" class="muted">暂无任务</td></tr>';
   const ns=document.querySelectorAll('#v-dash .stat .n');
   if(ns.length>=4){ns[0].textContent=tasks.length;ns[1].textContent=tasks.length?(Math.round(tasks[0].passed/Math.max(tasks[0].case_count,1)*100)+'%'):'—';ns[2].textContent=tasks[0]?tasks[0].case_count:0}
+}
+async function confirmTask(id){
+  try{const r=await api('/api/tasks/'+encodeURIComponent(id)+'/confirm',{method:'POST',body:'{"filter_field_confirmed":true}'});alert('已确认：'+r.state);await boot()}catch(e){alert('确认失败：'+e.message)}
+}
+async function resumeTask(id){
+  try{const r=await api('/api/tasks/'+encodeURIComponent(id)+'/resume',{method:'POST',body:'{}'});alert('已续跑：'+r.state);await boot()}catch(e){alert('续跑失败：'+e.message)}
+}
+async function cancelTask(id){
+  if(!confirm('确定取消任务 '+id+' 吗？'))return;
+  try{const r=await api('/api/tasks/'+encodeURIComponent(id)+'/cancel',{method:'POST',body:'{}'});alert('已取消，终止进程 '+JSON.stringify(r.stopped_pids||[]));await boot()}catch(e){alert('取消失败：'+e.message)}
+}
+async function openReview(id){
+  CURRENT_TASK_ID=id;
+  document.getElementById('reviewSub').textContent='任务：'+id;
+  document.getElementById('reviewText').value='[]';
+  document.getElementById('reviewMsg').textContent='加载审核队列…';
+  document.getElementById('reviewMask').classList.add('on');
+  try{
+    const q=await api('/api/tasks/'+encodeURIComponent(id)+'/review-queue');
+    document.getElementById('reviewText').value=JSON.stringify(q.items||q,null,2);
+    document.getElementById('reviewMsg').textContent='把 approved 改为 true/false 后提交；未列出的项默认驳回。';
+  }catch(e){document.getElementById('reviewMsg').textContent='暂无审核队列，可直接粘贴 JSON：'+e.message}
+}
+function closeReview(){document.getElementById('reviewMask').classList.remove('on')}
+async function submitReview(){
+  let items;
+  try{items=JSON.parse(document.getElementById('reviewText').value)}catch(e){document.getElementById('reviewMsg').textContent='JSON 解析失败';return}
+  try{
+    const r=await api('/api/tasks/'+encodeURIComponent(CURRENT_TASK_ID)+'/confirm',
+      {method:'POST',body:JSON.stringify({filter_field_confirmed:true,reviewed_items:items})});
+    document.getElementById('reviewMsg').textContent='审核已提交：'+r.state;
+    closeReview();await boot();
+  }catch(e){document.getElementById('reviewMsg').textContent='提交失败：'+e.message}
+}
+function setText(id,value){const e=document.getElementById(id);if(e)e.textContent=value||'—'}
+function renderTaskDetail(d){
+  const t=d.task||{};const detail=d.detail||{};
+  setText('tdTaskTitle',t.title||t.task_id);
+  setText('tdTaskMeta','task_id: '+(t.task_id||'')+' · profile: '+(t.profile||''));
+  const st=setText('tdTaskState',t.state);const el=document.getElementById('tdTaskState');if(el)el.className='badge '+(t.state==='DONE'?'b-pass':(['PAUSED','WAIT_CONFIRM'].includes(t.state)?'b-wait':'b-info'));
+  setText('tdTaskFlow',t.mode==='expand_and_run'?'拓展后执行':'仅执行');
+  setText('tdTaskTarget',t.target);
+  setText('tdTaskCreated',t.created_at);
+  setText('tdTaskStatus',detail.error||t.state);
+  const actions=document.getElementById('tdTaskActions');
+  if(actions&&t.task_id)actions.innerHTML=taskActions(t);
+  const phase=document.getElementById('taskPhase');
+  if(phase){
+    const ev=(d.events||[]).filter(e=>e.event==='state').slice(-6);
+    phase.innerHTML=ev.map(e=>`<span><i style="background:var(--blue)"></i>${esc(e.time)} ${esc(e.state)}</span>`).join('')||'<span>暂无事件</span>';
+  }
+  setText('caseSummary',(d.view_data||[]).length+' 条 · 完成 '+t.passed+' / '+t.case_count);
+}
+async function openTaskDetail(id){
+  try{
+    const d=await api('/api/tasks/'+encodeURIComponent(id));
+    CURRENT_TASK_ID=id;renderTaskDetail(d);
+    if((d.view_data||[]).length)renderRows(d.view_data);
+    go('tasks');
+  }catch(e){console.warn('加载任务详情失败',e)}
 }
 function renderReports(tasks){
   const el=document.getElementById('reportList');if(!el)return;
   el.innerHTML=tasks.filter(t=>t.state==='DONE').map(t=>`<div class="rpt"><div class="ic">▤</div>
     <div class="info"><b>${esc(t.title)}</b><div>${esc(t.profile)} · ${t.passed}/${t.case_count}</div></div>
-    <a class="btn ghost" href="/tasks/${encodeURIComponent(t.task_id)}/report" target="_blank">打开</a></div>`).join('')||'<div class="muted">暂无完成报告</div>';
+    <a class="btn ghost" href="${reportUrl(t.task_id)}" target="_blank">打开</a></div>`).join('')||'<div class="muted">暂无完成报告</div>';
 }
 function renderProfileCards(list){
   const el=document.getElementById('profileGrid');if(!el)return;
   el.innerHTML=list.map(p=>{
-    PROF[p.name]={name:p.name,version:p.version||'',scene:p.scene||'',principle:p.principle||'',
-      dims:(p.dimensions||[]).map(d=>[d.key,d.name,String(d.max)+(d.min!==undefined?'~'+d.min:'')]),
+    const mode=p.verdict_mode||'score';
+    PROF[p.name]={name:p.name,version:p.version||'',scene:p.scene||'',principle:p.principle||'',mode:mode,
+      dims:mode==='binary'?defaultDims('binary'):(p.dimensions||[]).map(d=>[d.key,d.name,String(d.max)+(d.min!==undefined?'~'+d.min:'')]),
       threshold:Object.entries(p.thresholds||{}).map(([k,v])=>k+': '+v).join(' · '),
-      history:[[p.version||'v?','当前','sha '+String(p.sha256||'').slice(0,12)]]};
-    return `<div class="prof"><div class="nm">${esc(p.name)} <span class="badge ${p.verdict_mode==='binary'?'b-info':'b-purple'}">${esc(p.verdict_mode)}</span>
+      history:(p.history||[]).map(h=>[h.version,h.used_by?('被 '+h.used_by+' 个任务使用'):'',String(h.sha256||'').slice(0,12)])};
+    const hist=(p.history||[]).slice(0,4).map(h=>`<span class="v" title="${esc(h.sha256||'')}">${esc(h.version)} · ${h.used_by||0}</span>`).join('');
+    return `<div class="prof"><div class="nm">${esc(p.name)} <span class="badge ${mode==='binary'?'b-info':'b-purple'}">${esc(mode)}</span>
       <span style="flex:1"></span><button class="btn ghost" style="padding:5px 11px;font-size:11.5px" onclick="editProf('${esc(p.name)}')">编辑</button></div>
-      <div class="desc">${esc(p.scene)}</div><div class="hint">version ${esc(p.version)} · sha ${esc(String(p.sha256||'').slice(0,12))}</div></div>`;
-  }).join('');
+      <div class="desc">${esc(p.scene)}</div><div class="hint">version ${esc(p.version)} · sha ${esc(String(p.sha256||'').slice(0,12))} · 引用 ${p.used_by||0}</div>
+      <div class="ver" style="margin:8px 0 0">${hist||'<span class="hint">无历史版本</span>'}</div></div>`;
+  }).join('')||'<div class="muted">暂无 profile</div>';
   const sel=document.getElementById('ntProfile');
   if(sel)sel.innerHTML=list.map(p=>`<option>${esc(p.name)} (${esc(p.verdict_mode)})</option>`).join('');
 }
@@ -418,34 +530,57 @@ async function createTask(){
   }catch(e){msg.textContent='创建失败：'+e.message}
 }
 saveProf=async function(){
+  const isNew=isNewProf();
   const p=PROF[curKey]||{name:'',version:'v1'};
+  const mode=document.getElementById('pmMode').value;
+  const name=(isNew?document.getElementById('pmName').value.trim():p.name);
   const dims=[...document.querySelectorAll('#pmDims .dimrow')].map(row=>{
     const get=i=>row.querySelector(`[data-d="${i}"]`).value.trim();
-    const d={key:get(0),name:get(1),max:/^-?\d+(\.\d+)?$/.test(get(2))?Number(get(2)):get(2)};
-    if(get(2).includes('~')){d.max=0;d.min=-Math.abs(Number(get(2).split('~')[1])||10)}
+    const d={key:get(0),label:get(1),name:get(1)};
+    const raw=get(2);
+    if(raw.includes('~')){d.max=0;d.min=-Math.abs(Number(raw.split('~')[1])||10)}
+    else if(/^-?\d+(\.\d+)?$/.test(raw)) d.max=Number(raw);
+    else d.max=raw;
     return d;
   });
   const thText=document.getElementById('pmThreshold').value;
   const th={};
   (thText.match(/[a-z_]+\s*:\s*-?\d+(\.\d+)?/gi)||[]).forEach(x=>{const [k,v]=x.split(':');th[k.trim()]=Number(v.trim())});
-  const payload={name:p.name,scene:document.getElementById('pmScene').value.trim(),
+  const payload={name:name,version:document.getElementById('pmVersion').value.trim(),verdict_mode:mode,
+    scene:document.getElementById('pmScene').value.trim(),
     principle:document.getElementById('pmPrinciple').value.trim()};
-  if((p.dims||[]).length&&p.dims[0][2]!=='—'){payload.dimensions=dims;if(Object.keys(th).length)payload.thresholds=th}
+  if(mode==='score'){
+    payload.dimensions=dims.map(d=>({key:d.key,name:d.name,max:d.max,...(d.min!==undefined?{min:d.min}:{})}));
+    if(Object.keys(th).length)payload.thresholds=th;
+  }else{
+    payload.verdicts=dims.filter(d=>['pass','fail','not_collected'].includes(d.key)).map(d=>({key:d.key,label:d.label}));
+  }
   try{
-    const res=await api('/api/profiles',{method:'POST',body:JSON.stringify(payload)});
-    document.getElementById('pmMsg').textContent='已保存 '+res.name+' · sha '+res.sha256.slice(0,12);
+    const endpoint=isNew?'/api/profiles/create':'/api/profiles';
+    const res=await api(endpoint,{method:'POST',body:JSON.stringify(payload)});
+    PROF[res.name]={name:res.name,version:res.version||'v1',scene:payload.scene,principle:payload.principle,
+      mode:mode,dims:mode==='binary'?defaultDims('binary'):dims.map(d=>[d.key,d.name,String(d.max)]),
+      threshold:thText,history:[[res.version||'v1','当前',String(res.sha256||'').slice(0,12)]]};
+    curKey=res.name;
+    document.getElementById('pmMsg').textContent=(isNew?'已创建 ':'已保存 ')+res.name+' · sha '+String(res.sha256||'').slice(0,12);
+    document.getElementById('pmSaveBtn').textContent='保存为新版本';
     await boot();
   }catch(e){document.getElementById('pmMsg').textContent='保存失败：'+e.message}
 };
 async function boot(){
   try{
+    const tokenInput=document.getElementById('apiToken');
+    if(tokenInput)tokenInput.value=getApiToken();
     const tasks=await api('/tasks');
     renderRecent(tasks);renderReports(tasks);
     const profiles=await api('/api/profiles');
     renderProfileCards(profiles);
     if(tasks.length){
-      const rows=await api('/api/tasks/'+encodeURIComponent(tasks[0].task_id)+'/view-data');
-      if(rows&&rows.length)renderRows(rows);
+      const first=tasks[0];
+      if(!CURRENT_TASK_ID||!TASKS[CURRENT_TASK_ID])CURRENT_TASK_ID=first.task_id;
+      const d=await api('/api/tasks/'+encodeURIComponent(CURRENT_TASK_ID));
+      renderTaskDetail(d);
+      if((d.view_data||[]).length)renderRows(d.view_data);
     }
     setMode(document.getElementById('seg-exp').classList.contains('on')?'exp':'run');
   }catch(e){console.warn('后端未连接，使用内嵌 seed 数据',e)}

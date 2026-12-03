@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from platform_config import profiles_dir
@@ -20,6 +21,45 @@ except ImportError:
 
 class ProfileError(RuntimeError):
     pass
+
+
+_PROFILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+
+def assert_profile_name(name: str) -> str:
+    name = str(name or "").strip()
+    if not _PROFILE_NAME.match(name):
+        raise ProfileError("profile 名称非法：只能包含字母、数字、点、下划线和连字符，且以字母或数字开头")
+    if name in (".", "..") or name.endswith((".json", ".yaml", ".yml")):
+        raise ProfileError("profile 名称非法: %s" % name)
+    return name
+
+
+def profile_exists(name: str, base_dir: Path | None = None) -> bool:
+    name = assert_profile_name(name)
+    base = base_dir or profiles_dir()
+    return (base / (name + ".json")).exists() or (base / (name + ".yaml")).exists()
+
+
+def write_profile(name: str, profile: dict, base_dir: Path | None = None,
+                  overwrite: bool = False) -> str:
+    """写入 profile 双版并校验。返回规范 sha256。"""
+    name = assert_profile_name(name)
+    base = base_dir or profiles_dir()
+    base.mkdir(parents=True, exist_ok=True)
+    payload = dict(profile)
+    payload["name"] = name
+    errors = validate_profile(payload, "")
+    if errors:
+        raise ProfileError("profile 校验失败: " + "; ".join(errors))
+    jp, yp = base / (name + ".json"), base / (name + ".yaml")
+    if not overwrite and (jp.exists() or yp.exists()):
+        raise ProfileError("profile 已存在: %s" % name)
+    text = json.dumps(payload, ensure_ascii=False, indent=1)
+    jp.write_text(text, encoding="utf-8")
+    # JSON 也是合法 YAML；无 pyyaml 时双版同构。
+    yp.write_text(text, encoding="utf-8")
+    return hashlib.sha256(jp.read_bytes()).hexdigest()
 
 
 def load_profile(name: str, base_dir: Path | None = None) -> tuple[dict, bytes, Path]:
