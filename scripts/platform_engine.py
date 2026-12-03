@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import credential_store
+from curl_credentials import extract_credentials
 from expand_cases import compute_diff, generate, merge_candidates
 from platform_config import load_config, run_dir, skill_asset, skill_script
 from profile_utils import (
@@ -189,6 +191,24 @@ def _state(task_id, state, **kwargs):
     store.event(task_id, state, "state", kwargs.get("error") or "")
 
 
+def _prepare_curl_config(cfg, task_id, rd, env_name, filename):
+    """把粘贴的 cURL 转为脱敏文件，并把 Cookie 注册到内存凭证库。"""
+    cfg = dict(cfg or {})
+    curl_text = cfg.pop("curl_text", "")
+    if not curl_text:
+        return cfg, None
+    parsed = extract_credentials(curl_text)
+    path = rd / filename
+    path.write_text(parsed["sanitized_curl"], encoding="utf-8")
+    cfg["curl_file"] = str(path)
+    if not cfg.get("assistant_ref") and parsed.get("assistant_ref"):
+        cfg["assistant_ref"] = parsed["assistant_ref"]
+    credential_id = cfg.get("credential_id") or task_id
+    summary = credential_store.put(env_name, credential_id, parsed)
+    cfg["credential_id"] = credential_id
+    return cfg, summary
+
+
 def create_task(payload):
     if not isinstance(payload, dict):
         raise ValueError("payload 必须是对象")
@@ -219,8 +239,17 @@ def create_task(payload):
         raise ValueError("cases 必须是非空数组")
     _write(rd / "cases.json", cases)
 
-    src = payload.get("source") or {}
-    target = payload.get("target") or {}
+    credential_summaries = []
+    target, target_cred = _prepare_curl_config(
+        payload.get("target"), task_id, rd,
+        (payload.get("target") or {}).get("cookie_env") or "QA_COOKIE", "curl.txt")
+    src, source_cred = _prepare_curl_config(
+        payload.get("source"), task_id, rd,
+        (payload.get("source") or {}).get("cookie_env") or "K3_COOKIE", "source_curl.txt")
+    if target_cred:
+        credential_summaries.append(target_cred)
+    if source_cred:
+        credential_summaries.append(source_cred)
     assistant = target.get("assistant_ref") or ""
     if not assistant and target.get("curl_file"):
         try:
@@ -261,6 +290,8 @@ def create_task(payload):
     account = (target.get("cookie_env") or "QA_COOKIE") + "|" + assistant
     stored = dict(payload)
     stored["task_id"] = task_id
+    stored["target"] = target
+    stored["source"] = src
     stored.setdefault("execution", {})
     store.save_task(task_id, state, profile=profile_name, mode=mode, target=assistant,
                     account=account, payload=stored)
@@ -268,7 +299,8 @@ def create_task(payload):
     write_profile_index()
     if not need_confirm:
         _enqueue(task_id)
-    return {"task_id": task_id, "state": state, "case_count": len(cases)}
+    return {"task_id": task_id, "state": state, "case_count": len(cases),
+            "credentials": credential_summaries}
 
 
 def confirm_task(task_id, confirm):
@@ -384,6 +416,8 @@ def _expand(task_id, rd, payload, profile):
     _ensure_active(task_id)
     expansion = payload.get("expansion") or {}
     source = payload.get("source") or {}
+    source_env_name = source.get("cookie_env") or "K3_COOKIE"
+    source_cred = credential_store.env_for(source_env_name, source.get("credential_id") or task_id)
     if not expansion.get("filter_field_confirmed"):
         _state(task_id, "WAIT_CONFIRM", error="过滤字段未确认", payload=payload)
         return False
@@ -410,12 +444,13 @@ def _expand(task_id, rd, payload, profile):
         fetch_args.append("--filter-confirmed")
     if source.get("cap"):
         fetch_args += ["--cap", source["cap"]]
-    p = _script(skill_script("fetch.py", "data"), fetch_args, task_id=task_id, label="fetch")
+    p = _script(skill_script("fetch.py", "data"), fetch_args, env=source_cred,
+                task_id=task_id, label="fetch")
     if p.returncode != 0:
         raise PipelineFail("取数失败 exit=%s" % p.returncode)
     p = _script(skill_script("verify.py", "data"),
                 ["--data", rd / "data.json", "--adapter", adapter, "--out", rd / "manifest.json"],
-                task_id=task_id, label="verify")
+                env=source_cred, task_id=task_id, label="verify")
     if p.returncode != 0:
         raise PipelineFail("取数核验失败 exit=%s" % p.returncode)
     manifest = _read(rd / "manifest.json", {})
@@ -459,8 +494,9 @@ def _collect(task_id, rd, payload):
     _ensure_active(task_id)
     target = payload.get("target") or {}
     cookie_env = target.get("cookie_env") or "QA_COOKIE"
-    if not os.environ.get(cookie_env):
-        raise PipelinePause("凭证环境变量 %s 未设置" % cookie_env)
+    cred_env = credential_store.env_for(cookie_env, target.get("credential_id") or task_id)
+    if not cred_env.get(cookie_env) and not os.environ.get(cookie_env):
+        raise PipelinePause("未找到 Cookie：请粘贴带登录态的 cURL，或设置 %s" % cookie_env)
     row = store.get_task(task_id)
     account = row["account"] if row else cookie_env
     ok, detail = store.acquire_lock(
@@ -479,7 +515,8 @@ def _collect(task_id, rd, payload):
             "--run", "--failed"]
     if target.get("assistant_ref"):
         args += ["--assistant-ref", target["assistant_ref"]]
-    p = _script(str(Path(__file__).with_name("run_collect.py")), args, task_id=task_id, label="collect")
+    p = _script(str(Path(__file__).with_name("run_collect.py")), args, env=cred_env,
+                task_id=task_id, label="collect")
     if p.returncode == 4:
         raise PipelinePause("BUDGET_EXCEEDED：额度耗尽，不重试，恢复后 resume")
     if p.returncode == 3:

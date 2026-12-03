@@ -24,6 +24,7 @@ HANDOFF 第一版列出的代码层缺口已全部补齐：真正新增 Profile�
 | 模块 | 状态 | 说明 |
 |---|---|---|
 | 通用配置 | 完成 | 去掉本机绝对路径；skill 路径、模型、服务端口均可配置 |
+| cURL 凭证交互 | 完成 | 粘贴 cURL 自动解析 Cookie/CSRF；脱敏 cURL 落盘；凭证仅存内存 |
 | profile 双版加载 | 完成 | `.json` 为 sha256 规范来源；无 pyyaml 也能跑 |
 | profile 冻结 | 完成 | 创建任务写 `profile_sha256`，渲染时校验 |
 | binary 报告 | 完成 | 保持原有无损输出，仅新增重判标记 |
@@ -104,6 +105,8 @@ data.json → truth/cases → expansion_diff → cases.json → progress.json
 | `scripts/platform_engine.py` | `create_task` / `confirm_task` / `resume_task` / `_run_task` |
 | `scripts/platform_store.py` | SQLite 表、事件、账号锁、基线、模型运行记录 |
 | `scripts/platform_config.py` | 配置加载、路径解析、环境变量默认值 |
+| `scripts/curl_credentials.py` | cURL 解析、Cookie/CSRF 提取、脱敏 cURL 生成 |
+| `scripts/credential_store.py` | 进程内临时凭证库，按 env + credential_id 提供子进程环境变量 |
 
 关键入口：
 
@@ -361,6 +364,29 @@ ontoqa-smoke-binary → ontoqa-smoke-binary-v2
 | `azure` | `api-key` | `choices[0].message.content` |
 | `generic` | `Authorization: Bearer` | 尝试 `choices` / `output` / `response` / `content` / `text` |
 
+### 6.10 cURL 凭证交互
+
+当前交互已从“手工设置环境变量”改为“粘贴 cURL 自动解析”：
+
+```text
+target.curl_text → QA_COOKIE / QA_CSRF / assistantRef → runs/<task_id>/curl.txt（脱敏）
+source.curl_text → K3_COOKIE / K3_CSRF               → runs/<task_id>/source_curl.txt（脱敏）
+```
+
+- Cookie/CSRF 只存 `credential_store` 进程内存
+- 子进程运行时通过环境变量注入
+- 日志、SQLite、报告、配置均不写明文 Cookie
+- 服务重启后凭证丢失，需要重新粘贴
+- 环境变量方式仍兼容，作为兜底
+
+新增接口：
+
+```text
+POST /api/credentials/import
+GET  /api/credentials
+POST /api/credentials/clear
+```
+
 ---
 
 ## 7. 验证记录
@@ -379,6 +405,7 @@ ontoqa-smoke-binary → ontoqa-smoke-binary-v2
 | `POST /tasks` WAIT_CONFIRM | `filter_field_confirmed=false` 时状态正确 |
 | `POST /api/profiles` | 生成新版本，不覆盖旧版 |
 | `POST /api/profiles/create` | 从零创建 profile 双版，返回 sha256 |
+| cURL 凭证解析 | 正确提取 Cookie/CSRF；脱敏 cURL 不含 Cookie；凭证只存内存 |
 | profile 版本索引 | `profiles/index.json` 正确记录 v1/v2 与引用数 |
 | `WAIT_CONFIRM` → cancel → resume | 状态流转通过；cancel 返回终止 PID 列表 |
 | `GET /api/tasks/<id>/review-queue` | 返回审核队列或空对象 |

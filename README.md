@@ -61,7 +61,9 @@ Copy-Item config/platform.example.json config/platform.json
 
 ## 3. 凭证
 
-所有凭证只走环境变量，不落盘。
+业务 Cookie 推荐直接粘贴 cURL，由平台自动解析；Cookie / CSRF 只保存在服务进程内存，不写文件、不写 SQLite、不写日志。服务重启后需要重新粘贴 cURL。
+
+也可以通过环境变量提供 Cookie，作为兼容方式。
 
 | 变量 | 用途 |
 |---|---|
@@ -89,6 +91,41 @@ $env:QA_MODEL_API_KEY = "..."
 $env:QA_MODEL_NAME = "..."
 $env:QA_API_TOKEN = "..."
 ```
+
+### 推荐方式：直接粘贴 cURL
+
+在“新建任务”页面直接粘贴浏览器复制的 cURL：
+
+```text
+被测 web cURL  → 自动解析 QA_COOKIE / QA_CSRF / assistantRef
+取数 web cURL  → 自动解析 K3_COOKIE / K3_CSRF
+```
+
+平台会：
+
+1. 从 `-b` / `-H 'Cookie: ...'` 中提取 Cookie
+2. 从 `X-Csrf-Token` / `X-Xsrf-Token` 等头中提取 CSRF
+3. 生成脱敏后的 cURL 文件写入 `runs/<task_id>/curl.txt`
+4. 原始 Cookie 只保存在内存凭证库
+5. 子进程运行时通过环境变量注入 Cookie
+
+对应 API：
+
+```text
+POST /api/credentials/import
+GET  /api/credentials
+POST /api/credentials/clear
+```
+
+也可在创建任务时直接传：
+
+```json
+{
+  "target": {"curl_text": "完整 cURL，含 Cookie", "cookie_env": "QA_COOKIE"}
+}
+```
+
+`curl_text` 不会被保存；落盘的是脱敏后的 `curl.txt`。
 
 ---
 
@@ -194,6 +231,9 @@ http://127.0.0.1:8765/
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/api/health` | 健康检查 |
+| POST | `/api/credentials/import` | 从 cURL 导入 Cookie/CSRF（仅内存） |
+| GET | `/api/credentials` | 查看已导入凭证的脱敏摘要 |
+| POST | `/api/credentials/clear` | 清空内存凭证 |
 | GET | `/tasks` | 任务列表 |
 | GET | `/api/tasks/<id>` | 任务详情 |
 | POST | `/api/tasks` | 创建任务 |
@@ -464,6 +504,7 @@ CREATED → VALIDATING → [EXPANDING] → COLLECTING → SCORING → REPORTING 
 
 剩余主要是环境/数据依赖：
 
+- Cookie 只存内存，服务重启后需重新粘贴 cURL。
 - 锚题文件目前是模板占位符，正式使用前需替换。
 - 真采集、取数拓展和模型判读需要真实凭证，仓库内未做线上实跑。
 - 原始 score 报告缺失，无法做逐字无损验收。

@@ -10,6 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import credential_store
+from curl_credentials import extract_credentials
 from platform_config import load_config, project_root, run_dir
 import platform_engine as engine
 import platform_store as store
@@ -91,6 +93,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, engine.list_views())
             if path in ("/api/profiles", "/profiles"):
                 return self._json(200, engine.profiles_view())
+            if path in ("/api/credentials", "/credentials"):
+                return self._json(200, credential_store.list_credentials())
             if path.startswith("/api/tasks/"):
                 tail = path[len("/api/tasks/"):].split("/")
                 task_id = tail[0]
@@ -136,6 +140,17 @@ class Handler(BaseHTTPRequestHandler):
             if not self._require_auth(path, parts.query):
                 return self._json(401, {"error": "unauthorized"})
             body = self._body()
+            if path in ("/api/credentials/import", "/credentials/import"):
+                parsed = extract_credentials(body.get("curl_text", ""))
+                summary = credential_store.put(
+                    body.get("cookie_env") or "QA_COOKIE",
+                    body.get("credential_id") or "default",
+                    parsed,
+                )
+                return self._json(200, summary)
+            if path in ("/api/credentials/clear", "/credentials/clear"):
+                credential_store.clear()
+                return self._json(200, {"cleared": True})
             if path in ("/api/tasks", "/tasks"):
                 result = engine.create_task(body)
                 return self._json(201 if not result.get("existing") else 200, result)

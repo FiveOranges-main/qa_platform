@@ -237,9 +237,9 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
     <div class="form-grid">
       <div><label>任务名称</label><input id="ntTitle" placeholder="任务名称"></div>
       <div><label>Profile</label><select id="ntProfile"></select></div>
-      <div class="fld"><label>被测 web cURL（建会话 + 发消息）</label><textarea id="ntCurl" placeholder="粘贴 cURL；Cookie 走 QA_COOKIE，不落盘"></textarea></div>
+      <div class="fld"><label>被测 web cURL（直接粘贴，含 Cookie）</label><textarea id="ntCurl" placeholder="粘贴浏览器复制的 cURL；平台自动提取 Cookie 并脱敏保存"></textarea></div>
       <div class="fld"><label>测试用例集</label><textarea id="ntCases" placeholder="runs/<task_id>/cases.json 或 JSON 数组"></textarea></div>
-      <div id="f-src" class="fld" style="display:none"><label>取数 web cURL（拓展流程专用）</label><textarea id="ntSourceCurl" placeholder="POST K3Cloud ExecuteBillQuery；Cookie 走 K3_COOKIE"></textarea></div>
+      <div id="f-src" class="fld" style="display:none"><label>取数 web cURL（直接粘贴，含 Cookie）</label><textarea id="ntSourceCurl" placeholder="粘贴取数站 cURL；平台自动提取 Cookie/CSRF 并脱敏保存"></textarea></div>
       <div id="f-exp" class="fld" style="display:none"><label>拓展配置（JSON）</label><textarea id="ntExpansion" placeholder='{"target_count":50,"filter_field_confirmed":false,"require_review":true,"templates":[]}'></textarea></div>
     </div>
     <div class="fld"><label>执行参数（JSON）</label><input id="ntExecution" value='{"gap_seconds":15,"fail_limit":3,"probe_interval":60}'></div>
@@ -293,14 +293,14 @@ function buildPayload(exp){
   const payload={
     mode:exp?'expand_and_run':'run_only',
     title:val('ntTitle'),
-    target:{curl_file:val('ntCurl'),cookie_env:'QA_COOKIE'},
+    target:{curl_text:val('ntCurl'),cookie_env:'QA_COOKIE'},
     cases:cases,
     profile:val('ntProfile')||'ontoqa-smoke-binary',
     execution:parseJson(val('ntExecution'),{gap_seconds:15,fail_limit:3,probe_interval:60}),
     report:{include_diff:true,include_sse_events:true}
   };
   if(exp){
-    payload.source={curl_file:val('ntSourceCurl'),cookie_env:'K3_COOKIE',adapter:'k3cloud.json'};
+    payload.source={curl_text:val('ntSourceCurl'),cookie_env:'K3_COOKIE',adapter:'k3cloud.json'};
     payload.expansion=parseJson(val('ntExpansion'),{filter_field_confirmed:false,target_count:50,require_review:true,templates:[]});
   }
   return payload;
@@ -311,7 +311,10 @@ function setMode(m){
   document.getElementById('seg-exp').classList.toggle('on',exp);
   document.getElementById('f-src').style.display=exp?'block':'none';
   document.getElementById('f-exp').style.display=exp?'block':'none';
-  document.getElementById('payload').textContent=JSON.stringify(buildPayload(exp),null,2);
+  const preview=buildPayload(exp);
+  if(preview.target&&preview.target.curl_text)preview.target.curl_text='<已隐藏，提交时由后端解析>';
+  if(preview.source&&preview.source.curl_text)preview.source.curl_text='<已隐藏，提交时由后端解析>';
+  document.getElementById('payload').textContent=JSON.stringify(preview,null,2);
 }
 setMode('run');
 if(['dash','tasks','report','profile','new'].includes(location.hash.slice(1))) go(location.hash.slice(1));
@@ -525,7 +528,8 @@ async function createTask(){
   try{
     const exp=document.getElementById('seg-exp').classList.contains('on');
     const res=await api('/api/tasks',{method:'POST',body:JSON.stringify(buildPayload(exp))});
-    msg.textContent='已创建 '+res.task_id+' · '+res.state;
+    const cred=(res.credentials||[]).map(c=>c.env+'('+c.cookie_count+')').join(' / ');
+    msg.textContent='已创建 '+res.task_id+' · '+res.state+(cred?' · 已导入 Cookie '+cred:'');
     await boot();
   }catch(e){msg.textContent='创建失败：'+e.message}
 }
