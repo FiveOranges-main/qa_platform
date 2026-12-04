@@ -529,6 +529,10 @@ CGRK99999：返回最接近的 CGRK09999 → 应判不通过
 
 模型判读前会先跑 `config/anchors.json`；校准不通过时任务停止，不进入正式判定。全量锚题可用于更严格的人工/离线校准。
 
+锚题按 `anchor_batch_size` 分批调用模型，默认每批 5 题；可通过 `QA_ANCHOR_BATCH_SIZE` 调整。
+
+当前默认校准口径使用 `profiles/ontoqa-smoke-binary-v2.json`，它在 v1 基础上补充了“查无后提示相近单号不作为查询结果即通过”的口径。旧任务仍冻结 v1。
+
 ## 12. 当前限制
 
 代码层面的主要缺口已补齐：前端闸门操作、重启恢复、API Token 鉴权、子进程取消、账号锁租约、任务详情动态化、profile 版本索引、模型 provider adapter 均已实现。

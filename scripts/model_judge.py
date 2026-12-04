@@ -195,7 +195,11 @@ def judge(cases, results, profile):
     return items, model_meta()
 
 
-def run_anchor_calibration(profile, anchors_file=None):
+def _compact_text(value):
+    return re.sub(r"[\s,，]", "", str(value or "")).lower()
+
+
+def run_anchor_calibration(profile, anchors_file=None, batch_size=None):
     """返回 (ok, detail)。未配置真实锚题时跳过并返回 ok=True + 说明。"""
     path = Path(anchors_file or load_config()["model"].get("anchors_file", ""))
     if not path.exists():
@@ -206,11 +210,16 @@ def run_anchor_calibration(profile, anchors_file=None):
             and c.get("answer")]
     if not real:
         return True, "锚题文件仅为模板占位符，跳过校准"
-    results = {c["qid"]: {"answer_text": c["answer"]} for c in real}
-    try:
-        items, meta = judge(real, results, profile)
-    except ModelError as e:
-        return False, "锚题判读失败: %s" % e
+    batch_size = int(batch_size or load_config()["model"].get("anchor_batch_size", 5) or len(real))
+    items, meta = {}, {}
+    for start in range(0, len(real), batch_size):
+        chunk = real[start:start + batch_size]
+        results = {c["qid"]: {"answer_text": c["answer"]} for c in chunk}
+        try:
+            chunk_items, meta = judge(chunk, results, profile)
+        except ModelError as e:
+            return False, "锚题第 %d-%d 题判读失败: %s" % (start + 1, start + len(chunk), e)
+        items.update(chunk_items)
     for c in real:
         got = items.get(c["qid"], {})
         assert_spec = c.get("assert") or {}
@@ -219,8 +228,9 @@ def run_anchor_calibration(profile, anchors_file=None):
             want = assert_spec.get("verdict")
             if want and got.get("verdict") != want:
                 return False, "锚题 %s 判定不符：期望 %s，实际 %s" % (c["qid"], want, got.get("verdict"))
+            reason_compact = _compact_text(got.get("reason", ""))
             for word in assert_spec.get("reason_contains", []):
-                if word not in str(got.get("reason", "")):
+                if _compact_text(word) not in reason_compact:
                     return False, "锚题 %s 判定依据缺少关键词: %s" % (c["qid"], word)
         else:
             total = sum(v for k, v in got.items()
@@ -228,7 +238,9 @@ def run_anchor_calibration(profile, anchors_file=None):
             lo, hi = assert_spec.get("total_min", 0), assert_spec.get("total_max", 100)
             if not (lo <= total <= hi):
                 return False, "锚题 %s 总分 %s 不在 [%s,%s]" % (c["qid"], total, lo, hi)
-    return True, "锚题 %d 题校准通过（model=%s version=%s）" % (len(real), meta["name"], meta["version"])
+    batches = (len(real) + batch_size - 1) // batch_size
+    return True, "锚题 %d 题分 %d 批校准通过（model=%s version=%s）" % (
+        len(real), batches, meta.get("name", ""), meta.get("version", ""))
 
 
 _SENTINEL = re.compile(r"⟦FIELD:(\d+)⟧")

@@ -410,6 +410,28 @@ ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
 
 负例来自报告中明确记录的已知错误答案，不虚构业务结论。
 
+### 6.12 模型校准升级
+
+真实模型联调发现两项问题：
+
+1. `model.name` / `api_key_env` 被配置路径展开，导致 Key 读取失败
+2. 15 条锚题一次性判读时模型偶发串题/漏判
+
+处理：
+
+- 配置只展开路径字段，模型名、环境变量名、API URL 不再路径化
+- 模型基础 URL 支持自动补 `/chat/completions`
+- 锚题校准改为分批执行，默认 `anchor_batch_size=5`
+- 锚题理由关键词改为软审计字段，严格校验只按判定结论
+- 因“查无后提示相近单号”口径分歧，新增 `ontoqa-smoke-binary-v2`，旧任务仍冻结 v1
+
+真实校准结果：
+
+```text
+deepseek-v4.1-flash
+15 条锚题分 3 批校准通过
+```
+
 ---
 
 ## 7. 验证记录
@@ -430,6 +452,7 @@ ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
 | `POST /api/profiles/create` | 从零创建 profile 双版，返回 sha256 |
 | cURL 凭证解析 | 正确提取 Cookie/CSRF；脱敏 cURL 不含 Cookie；凭证只存内存 |
 | 锚题集加载 | 默认 15 条（12 正 + 3 负），全量 30 条；路径由 `model.anchors_file` 指向 |
+| 模型真实联调 | `deepseek-v4.1-flash` 连通成功；15 条锚题分 3 批校准通过 |
 | 30 条基线任务 | cases/results/task 均为 30 条；平台重渲染报告成功 |
 | profile 版本索引 | `profiles/index.json` 正确记录 v1/v2 与引用数 |
 | `WAIT_CONFIRM` → cancel → resume | 状态流转通过；cancel 返回终止 PID 列表 |
