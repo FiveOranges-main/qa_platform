@@ -28,14 +28,17 @@ def _skills_home() -> Path:
     return Path.home() / ".workbuddy" / "skills"
 
 
+def _sub_env(value):
+    if not isinstance(value, str):
+        return value
+    return _ENV_REF.sub(lambda m: os.environ.get(m.group(1), ""), value)
+
+
 def _expand(value, root: Path):
     if not isinstance(value, str):
         return value
 
-    def sub(m):
-        return os.environ.get(m.group(1), "")
-
-    value = _ENV_REF.sub(sub, value)
+    value = _sub_env(value)
     if value.startswith("~/") or value.startswith("~\\"):
         value = os.path.expanduser(value)
     p = Path(value)
@@ -96,13 +99,16 @@ def load_config() -> dict:
         [x.strip() for x in os.environ.get("QA_ALLOWED_ORIGINS", "").split(",") if x.strip()],
     )
 
-    for section in ("skills", "paths", "model"):
+    for section in ("skills", "paths"):
         for k, v in list(cfg[section].items()):
             if isinstance(v, str):
                 cfg[section][k] = _expand(v, root)
-    token = cfg["server"].get("api_token")
-    if isinstance(token, str):
-        cfg["server"]["api_token"] = _ENV_REF.sub(lambda m: os.environ.get(m.group(1), ""), token)
+    for k, v in list(cfg["model"].items()):
+        if not isinstance(v, str):
+            continue
+        # 只有 anchors_file 是路径；模型地址、模型名、环境变量名不能被路径化。
+        cfg["model"][k] = _expand(v, root) if k == "anchors_file" else _sub_env(v)
+    cfg["server"]["api_token"] = _sub_env(cfg["server"].get("api_token"))
     return cfg
 
 

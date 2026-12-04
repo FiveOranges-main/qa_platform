@@ -70,7 +70,7 @@ Copy-Item config/platform.example.json config/platform.json
 | `QA_COOKIE` | 被测问答站 Cookie |
 | `K3_COOKIE` | 取数站 Cookie |
 | `QA_MODEL_PROVIDER` | 模型协议：`openai`（默认）/ `azure` / `generic` |
-| `QA_MODEL_API_URL` | 模型 chat/completions 地址 |
+| `QA_MODEL_API_URL` | 模型地址；支持基础地址（自动补 `/chat/completions`）或完整地址 |
 | `QA_MODEL_API_KEY` | 模型 API Key |
 | `QA_MODEL_NAME` | 模型名 |
 | `QA_MODEL_VERSION` | 模型版本，可选 |

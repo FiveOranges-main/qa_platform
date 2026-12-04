@@ -42,9 +42,19 @@ def _api_key():
     return value
 
 
+def _chat_completions_url(url):
+    """允许配置基础地址或完整 chat/completions 地址。"""
+    url = str(url or "").strip().rstrip("/")
+    if not url or url.endswith("/chat/completions"):
+        return url
+    if url.endswith(("/v1", "/v1beta", "/v1beta1")):
+        return url + "/chat/completions"
+    return url
+
+
 def _build_request(provider, meta, messages):
     """模型 provider adapter：返回 (url, headers, payload)。"""
-    url = meta["api_url"]
+    url = _chat_completions_url(meta["api_url"])
     key = _api_key()
     common = {"messages": messages, "temperature": 0, "stream": False}
     if provider == "azure":
