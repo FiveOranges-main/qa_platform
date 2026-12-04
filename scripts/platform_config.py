@@ -11,7 +11,7 @@ import os
 import re
 from pathlib import Path
 
-_ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 
 
 def project_root() -> Path:
@@ -31,7 +31,7 @@ def _skills_home() -> Path:
 def _sub_env(value):
     if not isinstance(value, str):
         return value
-    return _ENV_REF.sub(lambda m: os.environ.get(m.group(1), ""), value)
+    return _ENV_REF.sub(lambda m: os.environ.get(m.group(1)) or (m.group(2) or ""), value)
 
 
 def _expand(value, root: Path):
@@ -84,8 +84,8 @@ def load_config() -> dict:
     cfg["model"].setdefault("provider", os.environ.get("QA_MODEL_PROVIDER", "openai"))
     cfg["model"].setdefault("api_url", os.environ.get("QA_MODEL_API_URL", ""))
     cfg["model"].setdefault("api_key_env", os.environ.get("QA_MODEL_API_KEY_ENV", "QA_MODEL_API_KEY"))
-    cfg["model"].setdefault("name", os.environ.get("QA_MODEL_NAME", ""))
-    cfg["model"].setdefault("version", os.environ.get("QA_MODEL_VERSION", ""))
+    cfg["model"].setdefault("name", os.environ.get("QA_MODEL_NAME", "deepseek-v4.1-flash"))
+    cfg["model"].setdefault("version", os.environ.get("QA_MODEL_VERSION", "deepseek-v4.1-flash"))
     cfg["model"].setdefault("temperature", 0)
     cfg["model"].setdefault("timeout", int(os.environ.get("QA_MODEL_TIMEOUT", "120")))
     cfg["model"].setdefault("anchors_file", os.environ.get("QA_ANCHORS_FILE", str(root / "config" / "anchors.json")))

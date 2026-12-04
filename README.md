@@ -72,7 +72,7 @@ Copy-Item config/platform.example.json config/platform.json
 | `QA_MODEL_PROVIDER` | 模型协议：`openai`（默认）/ `azure` / `generic` |
 | `QA_MODEL_API_URL` | 模型地址；支持基础地址（自动补 `/chat/completions`）或完整地址 |
 | `QA_MODEL_API_KEY` | 模型 API Key |
-| `QA_MODEL_NAME` | 模型名 |
+| `QA_MODEL_NAME` | 模型名，默认 `deepseek-v4.1-flash` |
 | `QA_MODEL_VERSION` | 模型版本，可选 |
 | `QA_ASSISTANT_REF` | 被测助手标识，可选；也可从 cURL 解析 |
 | `QA_SERVER_HOST` | 服务监听地址，默认 `127.0.0.1` |
