@@ -133,11 +133,18 @@ def system_prompt(profile, mode):
                   '"reason":"判定依据"}]}')
         extra = "verdict 必须是 profile.verdicts 中允许的中文 label 之一。"
     else:
-        dims = ", ".join('%s:数字' % d["key"] for d in profile.get("dimensions", []))
+        dims = ", ".join('%s(%s~%s)' % (
+            d["key"], d.get("min", 0), d.get("max", 0)) for d in profile.get("dimensions", []))
         schema = ('{"items":[{"qid":"题号","ask":"题面实际范围",%s,'
                   '"why":"总理由","issues":["扣分点"],"miss":["漏答要点"]}]}' % dims)
-        extra = ("按 profile.dimensions 的 max/min 给分；extra 只能取负数或 0；"
-                 "低于通过线的题 issues 不得为空。")
+        thresholds = profile.get("thresholds", {})
+        pass_line = thresholds.get("pass", 85)
+        conditional = thresholds.get("conditional", 70)
+        extra = ("每项必须在括号内给出的范围内打分；不要按默认 0~5 打分；"
+                 "总分满分 %s，%s 分及以上通过，%s 分及以上有条件通过；"
+                 "extra 只能取负数或 0；低于通过线的题 issues 不得为空；"
+                 "如果找不到明确扣分点，issues 也要写“未找到明确扣分点，需人工复核”，不允许留空数组。"
+                 % (sum(d.get("max", 0) for d in profile.get("dimensions", [])), pass_line, conditional))
     return ("你是 QA 判读者。唯一判定口径如下，不得引入外部口径：\n%s\n\n"
             "理解式评分：先读题面定范围，只评题面问到的内容；答了没问的不算缺陷，"
             "只有无依据补充才扣。每轮必须基于本轮答案重新判定，不能沿用历史结论。\n"
@@ -156,7 +163,12 @@ def _user_payload(cases, results, profile):
             "expected": c.get("expected", ""),
             "answer": r.get("answer_text") or re.sub(r"<br\s*/?>", "\n", re.sub(r"<[^>]+>", "", r.get("answer_html", ""))),
         })
-    return json.dumps({"profile": profile.get("name"), "items": items}, ensure_ascii=False)
+    return json.dumps({
+        "profile": profile.get("name"),
+        "dimensions": profile.get("dimensions", []),
+        "thresholds": profile.get("thresholds", {}),
+        "items": items,
+    }, ensure_ascii=False)
 
 
 def _normalize_items(obj, cases, profile):
@@ -190,6 +202,15 @@ def judge(cases, results, profile):
             item["verdict"] = labels.get(item["verdict"], item["verdict"])
     else:
         from render_report import validate_score_results
+        dims = [d.get("key") for d in profile.get("dimensions", [])]
+        pass_line = profile.get("thresholds", {}).get("pass", 100)
+        for qid, item in items.items():
+            scores = [item.get(k) for k in dims if isinstance(item.get(k), (int, float))]
+            if scores and sum(scores) < pass_line:
+                issues = item.get("issues")
+                if not isinstance(issues, list) or not issues:
+                    item["issues"] = ["未找到明确扣分点，需人工复核"]
+                    item["judge_warning"] = "issues_auto_filled"
         trial = {qid: dict(items[qid]) for qid in items}
         validate_score_results(cases, trial, profile)
     return items, model_meta()

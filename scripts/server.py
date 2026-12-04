@@ -180,6 +180,11 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/tasks/"):
                 tail = path[len("/api/tasks/"):].split("/")
                 task_id, action = tail[0], tail[1] if len(tail) > 1 else ""
+                if action == "curl":
+                    return self._json(200, engine.update_task_curl(
+                        task_id, body.get("curl_text", ""), body.get("cookie_env") or "QA_COOKIE"))
+                if action == "settings":
+                    return self._json(200, engine.update_task_settings(task_id, body))
                 if action == "confirm":
                     return self._json(200, engine.confirm_task(task_id, body))
                 if action == "resume":

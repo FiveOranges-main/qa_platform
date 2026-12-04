@@ -210,6 +210,65 @@ def _prepare_curl_config(cfg, task_id, rd, env_name, filename):
     return cfg, summary
 
 
+def update_task_curl(task_id, curl_text, cookie_env="QA_COOKIE"):
+    """为已存在任务补填被测 cURL：更新脱敏文件并重新注册内存凭证。"""
+    row = store.get_task(task_id)
+    if not row:
+        raise KeyError(task_id)
+    curl_text = str(curl_text or "").strip()
+    if not curl_text:
+        raise ValueError("cURL 不能为空")
+    from run_collect import _find_message_request
+    if not _find_message_request(curl_text):
+        raise ValueError("cURL 缺少 POST .../sessions/{id}/messages 请求")
+
+    rd = run_dir(task_id)
+    if not rd.is_dir():
+        raise ValueError("任务目录不存在: %s" % rd)
+    cfg, summary = _prepare_curl_config(
+        {"curl_text": curl_text}, task_id, rd, cookie_env or "QA_COOKIE", "curl.txt")
+
+    task = _read(rd / "task.json", {})
+    if cfg.get("assistant_ref") and not task.get("target"):
+        task["target"] = cfg["assistant_ref"]
+        _write(rd / "task.json", task)
+    cookie_count = (summary or {}).get("cookie_count", 0)
+    store.event(task_id, row["state"], "curl_updated",
+                "已补填被测 cURL；环境变量 %s；Cookie 数 %s" % (cookie_env or "QA_COOKIE", cookie_count))
+    return {"task_id": task_id, "curl_file": cfg["curl_file"], "credential": summary}
+
+
+def update_task_settings(task_id, settings):
+    """原地修改任务执行设置，不重建任务。"""
+    row = store.get_task(task_id)
+    if not row:
+        raise KeyError(task_id)
+    settings = dict(settings or {})
+    payload = dict(row.get("payload") or {})
+    exec_cfg = dict(payload.get("execution") or {})
+
+    if "auto_judge" in settings:
+        exec_cfg["auto_judge"] = bool(settings["auto_judge"])
+    for key, default in (("gap_seconds", 15), ("fail_limit", 3), ("probe_interval", 60)):
+        if key in settings and settings[key] not in (None, ""):
+            try:
+                value = int(settings[key])
+            except (TypeError, ValueError):
+                raise ValueError("%s 必须是数字" % key)
+            if value < 0:
+                raise ValueError("%s 不能为负数" % key)
+            if key == "fail_limit" and value == 0:
+                raise ValueError("连续失败上限至少为 1")
+            exec_cfg[key] = value
+        exec_cfg.setdefault(key, default)
+
+    payload["execution"] = exec_cfg
+    store.save_task(task_id, row["state"], payload=payload)
+    store.event(task_id, row["state"], "settings_updated",
+                "已调整执行设置：自动判读=%s" % ("开启" if exec_cfg.get("auto_judge", True) else "关闭"))
+    return {"task_id": task_id, "state": row["state"], "execution": exec_cfg}
+
+
 def create_task(payload):
     if not isinstance(payload, dict):
         raise ValueError("payload 必须是对象")
@@ -510,6 +569,12 @@ def _expand(task_id, rd, payload, profile):
 
 def _collect(task_id, rd, payload):
     _ensure_active(task_id)
+    cases = _read(rd / "cases.json", []) or []
+    progress = _read(rd / "progress.json", {}) or {}
+    answered = {qid for qid, v in progress.items() if v.get("answer")}
+    if cases and answered and len(answered) >= len(cases):
+        store.event(task_id, "COLLECTING", "collect_skipped", "采集已全部完成，直接进入判读")
+        return True
     target = payload.get("target") or {}
     cookie_env = target.get("cookie_env") or "QA_COOKIE"
     cred_env = credential_store.env_for(cookie_env, target.get("credential_id") or task_id)
@@ -575,6 +640,8 @@ def _score(task_id, rd, payload, profile):
             r["collected_elapsed"] = (progress.get(qid) or {}).get("elapsed")
             r["collected_session"] = (progress.get(qid) or {}).get("session_id")
     exec_cfg = payload.get("execution") or {}
+    store.event(task_id, "SCORING", "judge_mode",
+                "自动判读：%s" % ("开启" if exec_cfg.get("auto_judge", True) else "关闭"))
     if exec_cfg.get("auto_judge", True):
         from model_judge import judge, merge_judgements, model_meta, run_anchor_calibration
         ok, detail = run_anchor_calibration(profile)
@@ -673,21 +740,29 @@ def view_data(task_id):
     for c in cases:
         qid = c["qid"]
         r = results.get(qid, {})
+        p = progress.get(qid) or {}
+        raw_answer = p.get("answer")
         verdict = r.get("verdict", "")
         if not verdict:
             total = r.get("total")
             if total is None and th:
                 dims = [d.get("key") for d in profile.get("dimensions", [])]
-                total = sum(r.get(k, 0) for k in dims if isinstance(r.get(k), (int, float)))
-            verdict = ("通过" if total >= th.get("pass", 85) else
-                       "条件通过" if total >= th.get("conditional", 70) else "不通过") if total is not None else "未采集"
-        ans = r.get("answer_html") or to_html((progress.get(qid) or {}).get("answer"))
+                scores = [r.get(k) for k in dims if isinstance(r.get(k), (int, float))]
+                total = sum(scores) if scores else None
+            if total is not None:
+                verdict = ("通过" if total >= th.get("pass", 85) else
+                           "条件通过" if total >= th.get("conditional", 70) else "不通过")
+            else:
+                verdict = "待判定" if raw_answer else "未采集"
+        ans = r.get("answer_html") or to_html(raw_answer)
         old_html = (original_results.get(qid) or {}).get("answer_html", "")
         rows.append({
             "qid": qid, "cat": c.get("category", ""), "orig": c.get("orig", ""),
             "prompt": c.get("prompt", ""), "expected": c.get("expected", ""),
             "verdict": verdict, "reason": r.get("reason", "") or r.get("why", ""),
-            "elapsed": (progress.get(qid) or {}).get("elapsed") or r.get("collected_elapsed") or 0,
+            "elapsed": p.get("elapsed") or r.get("collected_elapsed") or 0,
+            "answer_html": ans,
+            "collect_error": p.get("err") or "",
             "anslen": len(re.sub(r"<[^>]+>", "", ans)),
             "orig_len": len(re.sub(r"<[^>]+>", "", old_html)) if old_html else 0,
             "rejudged": r.get("rejudged", ""),
@@ -698,10 +773,13 @@ def view_data(task_id):
 def task_brief(row):
     rd = run_dir(row["task_id"])
     task = _read(rd / "task.json", {})
+    execution = (row.get("payload") or {}).get("execution") or {}
     cases = _read(rd / "cases.json", [])
     results = _read(rd / "results.json", {}) or {}
     progress = _read(rd / "progress.json", {}) or {}
     collected = sum(1 for v in progress.values() if v.get("answer"))
+    elapsed = round(sum(v.get("elapsed", 0) for v in progress.values()
+                        if isinstance(v.get("elapsed"), (int, float))), 1)
     judged = 0
     if profile_mode(task) == "binary":
         passed = sum(1 for v in results.values() if v.get("verdict") == "通过")
@@ -721,7 +799,8 @@ def task_brief(row):
         "task_id": row["task_id"], "state": row["state"], "mode": row["mode"],
         "profile": row["profile"], "target": row["target"], "title": task.get("title", row["task_id"]),
         "case_count": len(cases), "passed": passed, "collected": collected, "judged": judged,
-        "created_at": row["created_at"], "error": row.get("error") or "",
+        "elapsed": elapsed, "created_at": row["created_at"], "error": row.get("error") or "",
+        "execution": execution,
     }
 
 

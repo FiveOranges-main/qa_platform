@@ -1,0 +1,6 @@
+config/local.env
+runs/.credentials.json
+__pycache__/
+*.py[cod]
+runs/*.sqlite3
+runs/run_*/

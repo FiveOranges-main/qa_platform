@@ -77,6 +77,20 @@ def main():
     ap.add_argument("--force", action="store_true", help="忽略 progress，强制全量重跑")
     a = ap.parse_args()
 
+    out_path = Path(a.out).resolve()
+    run_dir = out_path.parent
+    run_dir.mkdir(parents=True, exist_ok=True)
+    cases_path = Path(a.cases) if a.cases else run_dir / "cases.json"
+    all_questions = _load_questions(cases_path, a.questions)
+    targets = _pending(all_questions, out_path, a.force)
+    target_path = run_dir / ("questions_targets.json" if (a.failed or not a.force) else "questions_full.json")
+    target_path.write_text(json.dumps(targets, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    # 采集已完成时直接进入判读，不再要求 Cookie / cURL。
+    if a.run and not targets:
+        print("没有待采集题目，跳过采集阶段")
+        return
+
     cookie_env = env_name(a.cookie_env, "QA_COOKIE")
     cookie = os.environ.get(cookie_env)
     if not cookie:
@@ -93,15 +107,6 @@ def main():
         ref = m.group(1) if m else ""
     if not ref:
         raise SystemExit("未能从 cURL 解析 assistantRef，请显式传 --assistant-ref")
-
-    out_path = Path(a.out).resolve()
-    run_dir = out_path.parent
-    run_dir.mkdir(parents=True, exist_ok=True)
-    cases_path = Path(a.cases) if a.cases else run_dir / "cases.json"
-    all_questions = _load_questions(cases_path, a.questions)
-    targets = _pending(all_questions, out_path, a.force)
-    target_path = run_dir / ("questions_targets.json" if (a.failed or not a.force) else "questions_full.json")
-    target_path.write_text(json.dumps(targets, ensure_ascii=False, indent=1), encoding="utf-8")
 
     collect_cfg = {
         "profile": a.profile,

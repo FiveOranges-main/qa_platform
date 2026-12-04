@@ -1,18 +1,59 @@
 # -*- coding: utf-8 -*-
-"""进程内临时凭证库。
+"""本地凭证库。
 
-Cookie / CSRF 只存在于当前服务进程内存，供子进程注入环境变量；
-不写文件、不写 SQLite、不写日志。服务重启后需要重新粘贴 cURL。
+Cookie / CSRF 会保存到 runs/.credentials.json（已加入 .gitignore），
+服务重启后自动恢复，供子进程注入环境变量；不会写入任务 curl.txt、SQLite 或日志。
+本地文件仅做 base64 编码，不是强加密，请勿把仓库目录共享给不可信用户。
 """
 from __future__ import annotations
 
+import base64
 import datetime as dt
+import json
+import os
 import threading
+from pathlib import Path
 
 from curl_credentials import mask_summary
 
 _LOCK = threading.RLock()
 _STORE = {}
+_CRED_FILE = Path(__file__).resolve().parent.parent / "runs" / ".credentials.json"
+
+
+def _file_key(env_name, credential_id):
+    return str(env_name or "QA_COOKIE").upper() + "::" + str(credential_id or "default")
+
+
+def _load():
+    if not _CRED_FILE.is_file():
+        return
+    try:
+        raw = json.loads(_CRED_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    for file_key, encoded in raw.items():
+        try:
+            record = json.loads(base64.b64decode(encoded).decode("utf-8"))
+        except Exception:
+            continue
+        if "::" not in file_key:
+            continue
+        env, cid = file_key.split("::", 1)
+        _STORE[(env, cid)] = record
+
+
+def _save():
+    payload = {}
+    for (env, cid), record in _STORE.items():
+        encoded = base64.b64encode(json.dumps(record, ensure_ascii=False).encode("utf-8")).decode("ascii")
+        payload[_file_key(env, cid)] = encoded
+    _CRED_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _CRED_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        os.chmod(_CRED_FILE, 0o600)
+    except OSError:
+        pass
 
 
 def _key(env_name, credential_id):
@@ -35,11 +76,12 @@ def put(env_name, credential_id, parsed):
     }
     with _LOCK:
         _STORE[key] = record
+        _save()
     summary = mask_summary(parsed)
     summary.update({
         "credential_id": key[1],
         "env": key[0],
-        "stored_in": "memory",
+        "stored_in": "local file",
         "created_at": record["created_at"],
     })
     return summary
@@ -84,9 +126,16 @@ def list_credentials():
 
 def delete(env_name, credential_id):
     with _LOCK:
-        return _STORE.pop(_key(env_name, credential_id), None) is not None
+        existed = _STORE.pop(_key(env_name, credential_id), None) is not None
+        if existed:
+            _save()
+        return existed
 
 
 def clear():
     with _LOCK:
         _STORE.clear()
+        _save()
+
+
+_load()

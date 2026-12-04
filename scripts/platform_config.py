@@ -47,8 +47,25 @@ def _expand(value, root: Path):
     return str(p.resolve()) if p.exists() or p.parent.exists() else str(p)
 
 
+def _load_env_file(root: Path):
+    """加载本地临时 env 文件；已存在的环境变量优先，不覆盖。"""
+    path = root / "config" / "local.env"
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key:
+            os.environ.setdefault(key, value)
+
+
 def load_config() -> dict:
     root = project_root()
+    _load_env_file(root)
     explicit = os.environ.get("QA_PLATFORM_CONFIG")
     candidates = [Path(explicit).expanduser()] if explicit else [
         root / "config" / "platform.json",

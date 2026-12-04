@@ -468,6 +468,37 @@ assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
 - `/api/health` 增加 `model_configured` / `model_name`，前端提示模型是否就绪
 - 采集子进程显式设置 `PYTHONIOENCODING=utf-8`
 
+### 6.15 新建任务表单去 JSON 化
+
+普通用户不再直接填写 JSON：
+
+- 执行参数改为中文表单：每题间隔、连续失败上限、失败后重试间隔、自动判读开关
+- 拓展配置改为中文表单：目标题数、过滤字段确认、人工审核开关
+- 复杂模板仅保留在“高级”折叠区，默认不影响使用
+- `auto_judge` 默认勾选，避免 score 模式因空扣分点导致误失败
+
+### 6.16 全站用户语言检查
+
+按“不懂程序的用户也能用”的标准复查全部页面：
+
+- 去掉“原型 · 前端演示”“API Token”“Profile”“score/binary”“sha256”“task_id”等直露术语
+- Profile 管理改为“判卷标准”，模式显示为中文
+- 报告中心空状态时隐藏答案对比表
+- 任务中心删除静态假进度条，改为真实事件时间线
+- 总览统计改为真实数据：最近任务用例数、最近任务耗时
+- 任务列表压缩列宽，去掉横向滚动
+- 新建任务预览改为中文摘要，接口参数收进“高级”折叠区
+- 审核弹窗改为勾选用例，JSON 只留在高级区
+
+### 6.17 凭证持久化与采集跳过
+
+- `credential_store` 改为本地凭证文件：`runs/.credentials.json`
+- 凭证文件已加入 `.gitignore`，不进 Git；内部 base64 编码，不是强加密
+- 服务启动时自动恢复凭证，新建任务粘贴一次 cURL 后无需每次重填
+- `curl.txt` 仍为脱敏文件，SQLite/日志不含 Cookie
+- 采集已全部完成时，续跑直接跳过采集阶段进入判读，不再要求 Cookie
+- 任务中心支持原地修正自动判读与执行参数，无需新建任务
+
 ---
 
 ## 7. 验证记录
@@ -486,13 +517,14 @@ assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
 | `POST /tasks` WAIT_CONFIRM | `filter_field_confirmed=false` 时状态正确 |
 | `POST /api/profiles` | 生成新版本，不覆盖旧版 |
 | `POST /api/profiles/create` | 从零创建 profile 双版，返回 sha256 |
-| cURL 凭证解析 | 正确提取 Cookie/CSRF；脱敏 cURL 不含 Cookie；凭证只存内存 |
+| cURL 凭证解析 | 正确提取 Cookie/CSRF；脱敏 cURL 不含 Cookie；凭证保存本机并支持重启恢复 |
 | 相邻 cURL 拆分 | 无空行的两条 cURL 正确拆分并识别 messages 请求 |
 | 采集失败前置拦截 | 缺少 messages cURL 时在 create_task 阶段返回清晰错误，不产生空目录 |
 | 锚题集加载 | 默认 15 条（12 正 + 3 负），全量 30 条；路径由 `model.anchors_file` 指向 |
 | 模型真实联调 | `deepseek-v4.1-flash` 连通成功；15 条锚题分 3 批校准通过 |
 | Excel 用例导入 | 30 条样例解析成功；6 个业务域；创建任务带入 30 条 cases |
 | 状态与实时反馈 | 中文状态标签；任务视图含 collected/judged；每 3 秒轮询；toast 操作反馈 |
+| 新建任务表单 | 执行参数与拓展配置改为中文控件；默认开启 auto_judge；高级模板折叠 |
 | 30 条基线任务 | cases/results/task 均为 30 条；平台重渲染报告成功 |
 | profile 版本索引 | `profiles/index.json` 正确记录 v1/v2 与引用数 |
 | `WAIT_CONFIRM` → cancel → resume | 状态流转通过；cancel 返回终止 PID 列表 |

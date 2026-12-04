@@ -61,7 +61,7 @@ Copy-Item config/platform.example.json config/platform.json
 
 ## 3. 凭证
 
-业务 Cookie 推荐直接粘贴 cURL，由平台自动解析；Cookie / CSRF 只保存在服务进程内存，不写文件、不写 SQLite、不写日志。服务重启后需要重新粘贴 cURL。
+业务 Cookie 推荐直接粘贴 cURL，由平台自动解析；Cookie / CSRF 保存到本机 `runs/.credentials.json`（已加入 `.gitignore`），服务重启后自动恢复；任务 `curl.txt` 始终脱敏，Cookie 不写 SQLite、不写日志。
 
 也可以通过环境变量提供 Cookie，作为兼容方式。
 
@@ -115,7 +115,7 @@ POST .../sessions/{id}/messages   发消息
 1. 从 `-b` / `-H 'Cookie: ...'` 中提取 Cookie
 2. 从 `X-Csrf-Token` / `X-Xsrf-Token` 等头中提取 CSRF
 3. 生成脱敏后的 cURL 文件写入 `runs/<task_id>/curl.txt`
-4. 原始 Cookie 只保存在内存凭证库
+4. 原始 Cookie 保存到本机凭证文件，服务重启后自动恢复
 5. 子进程运行时通过环境变量注入 Cookie
 
 对应 API：
@@ -250,6 +250,12 @@ POST /api/cases/import
 
 - `auto_judge=false`：不调模型，适合已有人工判定结果。
 - `auto_judge=true`：调用模型判读，必须配置模型环境变量。
+
+前端不要求普通用户填写 JSON：
+
+- 执行设置使用中文表单：每题间隔、连续失败上限、失败后重试间隔、自动判读开关
+- 拓展设置使用中文表单：目标题数、过滤字段确认、人工审核开关
+- 只有复杂模板放在“高级”折叠区，默认不需要填写
 
 ### 5.2 取数拓展后执行
 
