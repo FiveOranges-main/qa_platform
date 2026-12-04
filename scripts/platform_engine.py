@@ -135,6 +135,7 @@ def _ensure_active(task_id):
 def _script(name, args, env=None, task_id=None, label=""):
     cmd = [sys.executable, name] + [str(x) for x in args]
     child = os.environ.copy()
+    child.setdefault("PYTHONIOENCODING", "utf-8")
     child.update(env or {})
     label = label or Path(name).name
     store.event(task_id or "-", "", "script_start", "%s %s" % (label, " ".join(cmd[1:])))
@@ -215,11 +216,23 @@ def create_task(payload):
     mode = payload.get("mode", "run_only")
     if mode not in ("run_only", "expand_and_run"):
         raise ValueError("mode 必须是 run_only 或 expand_and_run")
-    profile_name = payload.get("profile")
+    profile_name = str(payload.get("profile") or "").strip()
+    # 兼容旧前端把下拉显示文本 "name (binary)" 当成值提交的情况。
+    profile_name = re.sub(r"\s*\((?:binary|score)\)\s*$", "", profile_name, flags=re.I)
     if not profile_name:
         raise ValueError("缺少 profile")
     profile, _, _ = load_profile(profile_name)
     assert_profile(profile, profile_name)
+
+    # 在创建任务目录前先校验被测 cURL，避免失败时留下空目录。
+    target_cfg = payload.get("target") or {}
+    raw_target_curl = str(target_cfg.get("curl_text") or "")
+    if raw_target_curl:
+        from run_collect import _find_message_request
+        if not _find_message_request(raw_target_curl):
+            raise ValueError(
+                "被测 cURL 缺少 POST .../sessions/{id}/messages 请求；"
+                "请把浏览器里“创建会话”和“发消息”两条 cURL 一起粘贴")
 
     task_id = str(payload.get("task_id") or _now_id())
     rd = run_dir(task_id)
@@ -250,16 +263,21 @@ def create_task(payload):
         credential_summaries.append(target_cred)
     if source_cred:
         credential_summaries.append(source_cred)
-    assistant = target.get("assistant_ref") or ""
-    if not assistant and target.get("curl_file"):
+    msg = None
+    if target.get("curl_file"):
         try:
             from run_collect import _find_message_request
             msg = _find_message_request(Path(target["curl_file"]).read_text(encoding="utf-8"))
-            if msg and msg.get("body"):
-                m = re.search(r'"assistantRef"\s*:\s*"([^"]+)"', msg["body"])
-                assistant = m.group(1) if m else ""
         except OSError:
-            pass
+            raise ValueError("被测 cURL 文件不存在: %s" % target["curl_file"])
+        if not msg:
+            raise ValueError(
+                "被测 cURL 缺少 POST .../sessions/{id}/messages 请求；"
+                "请把浏览器里“创建会话”和“发消息”两条 cURL 一起粘贴")
+    assistant = target.get("assistant_ref") or ""
+    if not assistant and msg and msg.get("body"):
+        m = re.search(r'"assistantRef"\s*:\s*"([^"]+)"', msg["body"])
+        assistant = m.group(1) if m else ""
 
     task = {
         "task_id": task_id,
@@ -682,22 +700,28 @@ def task_brief(row):
     task = _read(rd / "task.json", {})
     cases = _read(rd / "cases.json", [])
     results = _read(rd / "results.json", {}) or {}
+    progress = _read(rd / "progress.json", {}) or {}
+    collected = sum(1 for v in progress.values() if v.get("answer"))
+    judged = 0
     if profile_mode(task) == "binary":
         passed = sum(1 for v in results.values() if v.get("verdict") == "通过")
+        judged = sum(1 for v in results.values() if v.get("verdict") and v.get("verdict") != "未采集")
     else:
+        keys = []
         try:
             profile, _, _ = load_profile(task.get("profile", ""))
             keys = [d.get("key") for d in profile.get("dimensions", [])]
             line = profile.get("thresholds", {}).get("pass", 85)
             passed = sum(1 for v in results.values()
                          if sum(v.get(k, 0) for k in keys if isinstance(v.get(k), (int, float))) >= line)
+            judged = sum(1 for v in results.values() if any(k in v for k in keys))
         except Exception:
             passed = 0
     return {
         "task_id": row["task_id"], "state": row["state"], "mode": row["mode"],
         "profile": row["profile"], "target": row["target"], "title": task.get("title", row["task_id"]),
-        "case_count": len(cases), "passed": passed, "created_at": row["created_at"],
-        "error": row.get("error") or "",
+        "case_count": len(cases), "passed": passed, "collected": collected, "judged": judged,
+        "created_at": row["created_at"], "error": row.get("error") or "",
     }
 
 

@@ -101,6 +101,15 @@ $env:QA_API_TOKEN = "..."
 取数 web cURL  → 自动解析 K3_COOKIE / K3_CSRF
 ```
 
+被测 web cURL 必须包含两条命令：
+
+```text
+POST .../sessions           创建会话
+POST .../sessions/{id}/messages   发消息
+```
+
+可以一次复制两条，空行或相邻粘贴都能识别。如果只有 `stream` 请求，任务会在创建前被拦截，避免采集阶段才报 `exit=1`。
+
 平台会：
 
 1. 从 `-b` / `-H 'Cookie: ...'` 中提取 Cookie
@@ -156,6 +165,56 @@ http://127.0.0.1:8765/
 ---
 
 ## 5. 快速创建任务
+
+### 5.0 测试用例集：上传 Excel
+
+前端“测试用例集”已改为上传 `.xlsx` 文件。选择文件后自动调用：
+
+```text
+POST /api/cases/import
+```
+
+请求体：
+
+```json
+{
+  "filename": "cases.xlsx",
+  "content_base64": "<xlsx 文件的 base64 内容>"
+}
+```
+
+响应：
+
+```json
+{
+  "cases": [
+    {
+      "qid": "SM-BR-01",
+      "category": "BOM反查",
+      "orig": "Q-01",
+      "prompt": "02.05.0002 被哪些 BOM 使用？",
+      "expected": "返回引用该物料的 BOM 清单……",
+      "source": "original"
+    }
+  ],
+  "summary": {
+    "case_count": 30,
+    "categories": ["BOM反查", "销售退货"]
+  }
+}
+```
+
+表头识别支持中文和英文别名：
+
+```text
+题号 / qid / 冒烟编号 / 用例编号
+分类 / category / 业务域
+原编号 / orig
+测试问题 / prompt / 题面
+预期回答要点 / expected / 预期要点 / 金标
+```
+
+平台会要求同时识别到 `prompt` 和 `expected` 两列；`qid` 缺失时自动生成 `XLSX-001` 形式的编号。
 
 ### 5.1 仅执行测试
 
@@ -232,6 +291,7 @@ http://127.0.0.1:8765/
 |---|---|---|
 | GET | `/api/health` | 健康检查 |
 | POST | `/api/credentials/import` | 从 cURL 导入 Cookie/CSRF（仅内存） |
+| POST | `/api/cases/import` | 上传 Excel 并解析为标准 cases 数组 |
 | GET | `/api/credentials` | 查看已导入凭证的脱敏摘要 |
 | POST | `/api/credentials/clear` | 清空内存凭证 |
 | GET | `/tasks` | 任务列表 |
@@ -446,6 +506,16 @@ CREATED → VALIDATING → [EXPANDING] → COLLECTING → SCORING → REPORTING 
 | `PAUSED` | 额度耗尽、会话失效、无有效答案；可 resume |
 | `FAILED` | 取数核验失败、评分结构非法等 |
 | `DONE` | 报告已生成 |
+
+前端状态显示为中文标签，API/SQLite 仍保留英文状态值：
+
+```text
+CREATED 已创建 / VALIDATING 校验中 / EXPANDING 拓展中 / WAIT_CONFIRM 待确认
+COLLECTING 采集中 / SCORING 判定中 / REPORTING 报告中 / DONE 已完成
+PAUSED 已暂停 / FAILED 失败 / CANCELLED 已取消
+```
+
+总览每 3 秒自动刷新任务状态、已采集数和已判定数；操作反馈使用页面内提示，不再弹 `alert`。总览布局保持不变。
 
 注意：
 

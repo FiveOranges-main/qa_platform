@@ -1,0 +1,74 @@
+{
+ "SM-BR-01": {
+  "answer_html": "",
+  "summary": "",
+  "issues": [],
+  "miss": []
+ },
+ "SM-SR-01": {
+  "answer_html": "",
+  "summary": "",
+  "issues": [],
+  "miss": []
+ },
+ "SM-SR-05": {
+  "answer_html": "",
+  "summary": "",
+  "issues": [],
+  "miss": []
+ },
+ "SM-API-01": {
+  "answer_html": "",
+  "summary": "",
+  "issues": [],
+  "miss": []
+ },
+ "SM-API-02": {
+  "answer_html": "",
+  "summary": "",
+  "issues": [],
+  "miss": []
+ },
+ "SM-BOM-01": {
+  "answer_html": "",
+  "summary": "",
+  "issues": [],
+  "miss": []
+ },
+ "SM-BOM-05": {
+  "answer_html": "",
+  "summary": "",
+  "issues": [],
+  "miss": []
+ },
+ "SM-ORD-01": {
+  "answer_html": "",
+  "summary": "",
+  "issues": [],
+  "miss": []
+ },
+ "SM-ORD-04": {
+  "answer_html": "",
+  "summary": "",
+  "issues": [],
+  "miss": []
+ },
+ "SM-ORD-05": {
+  "answer_html": "",
+  "summary": "",
+  "issues": [],
+  "miss": []
+ },
+ "SM-PUR-01": {
+  "answer_html": "",
+  "summary": "",
+  "issues": [],
+  "miss": []
+ },
+ "SM-PUR-02": {
+  "answer_html": "",
+  "summary": "",
+  "issues": [],
+  "miss": []
+ }
+}

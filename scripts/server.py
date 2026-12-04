@@ -2,8 +2,10 @@
 """标准库 HTTP 服务：REST 接口 + 报告文件 + 原型页面。"""
 from __future__ import annotations
 
+import base64
 import json
 import mimetypes
+import os
 import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,6 +15,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import credential_store
 from curl_credentials import extract_credentials
 from platform_config import load_config, project_root, run_dir
+from xlsx_cases import parse_xlsx_cases
 import platform_engine as engine
 import platform_store as store
 
@@ -88,7 +91,14 @@ class Handler(BaseHTTPRequestHandler):
             if not self._require_auth(path, parts.query):
                 return self._json(401, {"error": "unauthorized"})
             if path in ("/api/health", "/health"):
-                return self._json(200, {"ok": True, "tasks": len(store.list_tasks())})
+                model = load_config()["model"]
+                key_env = model.get("api_key_env") or "QA_MODEL_API_KEY"
+                return self._json(200, {
+                    "ok": True,
+                    "tasks": len(store.list_tasks()),
+                    "model_configured": bool(model.get("api_url") and os.environ.get(key_env)),
+                    "model_name": model.get("name", ""),
+                })
             if path in ("/api/tasks", "/tasks"):
                 return self._json(200, engine.list_views())
             if path in ("/api/profiles", "/profiles"):
@@ -151,6 +161,15 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/api/credentials/clear", "/credentials/clear"):
                 credential_store.clear()
                 return self._json(200, {"cleared": True})
+            if path in ("/api/cases/import", "/cases/import"):
+                try:
+                    raw = base64.b64decode(body.get("content_base64", ""), validate=True)
+                except Exception:
+                    return self._json(400, {"error": "Excel 内容的 base64 编码无效"})
+                try:
+                    return self._json(200, parse_xlsx_cases(raw, body.get("filename", "")))
+                except ValueError as e:
+                    return self._json(400, {"error": str(e)})
             if path in ("/api/tasks", "/tasks"):
                 result = engine.create_task(body)
                 return self._json(201 if not result.get("existing") else 200, result)

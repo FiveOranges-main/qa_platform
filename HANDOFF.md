@@ -143,6 +143,7 @@ skill 的 `inject_details.py` 中 `loss_of` / `classify` 会动态加载复用�
 | `scripts/build_truth.py` | 从 data.json 行构造 expected，并生成 trace |
 | `scripts/dedup_cases.py` | 基于题面+预期的近重复去重 |
 | `scripts/review_gate.py` | 审核队列，只有 `approved=true` 才放行 |
+| `scripts/xlsx_cases.py` | 上传 Excel 用例表解析为标准 cases 数组 |
 
 ### 4.4 样例与配置
 
@@ -391,6 +392,13 @@ GET  /api/credentials
 POST /api/credentials/clear
 ```
 
+被测 cURL 解析增强：
+
+- 支持相邻粘贴的多条 cURL，不再要求空行分隔
+- 创建任务前校验必须包含 `POST .../sessions/{id}/messages`
+- 缺少发消息 cURL 时在任务创建阶段直接拦截，不再等采集阶段 `exit=1`
+- 子进程固定 `PYTHONIOENCODING=utf-8`，修复事件日志中文乱码
+
 ### 6.11 30 条锚题与基线报告
 
 用户提供两份业务资产：
@@ -432,6 +440,34 @@ deepseek-v4.1-flash
 15 条锚题分 3 批校准通过
 ```
 
+### 6.13 Excel 用例集上传
+
+测试用例集入口从手填 JSON/路径改为 Excel 上传：
+
+- 前端读取 `.xlsx` 为 base64 后调用 `POST /api/cases/import`
+- 后端用 `xlsx_cases.py` 解析，返回标准 `cases` 数组
+- 表头支持中英文别名；必须同时识别 `prompt` 和 `expected`
+- `qid` 缺失时自动生成 `XLSX-001` 形式编号
+- 上传内容不写文件、不进 SQLite、不进日志
+- 创建的任务直接携带解析后的 `cases.inline`
+
+样例文件：
+
+```text
+assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
+```
+
+### 6.14 状态中文与实时反馈
+
+总览结构不变，显示层改造：
+
+- 状态徽标显示中文标签，API/SQLite 仍保留英文状态值
+- 任务视图像 `collected` / `judged`，区分“已采集”和“已判定”
+- 总览每 3 秒轮询 `/tasks` 和当前任务详情，不重绘新建任务表单
+- 操作反馈改为页面内 toast，按钮提交期间禁用
+- `/api/health` 增加 `model_configured` / `model_name`，前端提示模型是否就绪
+- 采集子进程显式设置 `PYTHONIOENCODING=utf-8`
+
 ---
 
 ## 7. 验证记录
@@ -451,8 +487,12 @@ deepseek-v4.1-flash
 | `POST /api/profiles` | 生成新版本，不覆盖旧版 |
 | `POST /api/profiles/create` | 从零创建 profile 双版，返回 sha256 |
 | cURL 凭证解析 | 正确提取 Cookie/CSRF；脱敏 cURL 不含 Cookie；凭证只存内存 |
+| 相邻 cURL 拆分 | 无空行的两条 cURL 正确拆分并识别 messages 请求 |
+| 采集失败前置拦截 | 缺少 messages cURL 时在 create_task 阶段返回清晰错误，不产生空目录 |
 | 锚题集加载 | 默认 15 条（12 正 + 3 负），全量 30 条；路径由 `model.anchors_file` 指向 |
 | 模型真实联调 | `deepseek-v4.1-flash` 连通成功；15 条锚题分 3 批校准通过 |
+| Excel 用例导入 | 30 条样例解析成功；6 个业务域；创建任务带入 30 条 cases |
+| 状态与实时反馈 | 中文状态标签；任务视图含 collected/judged；每 3 秒轮询；toast 操作反馈 |
 | 30 条基线任务 | cases/results/task 均为 30 条；平台重渲染报告成功 |
 | profile 版本索引 | `profiles/index.json` 正确记录 v1/v2 与引用数 |
 | `WAIT_CONFIRM` → cancel → resume | 状态流转通过；cancel 返回终止 PID 列表 |

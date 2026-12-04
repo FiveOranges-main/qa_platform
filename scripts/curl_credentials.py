@@ -19,7 +19,12 @@ def _normalize(block: str) -> str:
 
 
 def split_blocks(text: str) -> list[str]:
-    return [b.strip() for b in re.split(r"\n\s*\n", str(text or "")) if b.strip()]
+    """按空行或紧邻的 curl 命令拆分，兼容浏览器一次复制多条请求。"""
+    raw = str(text or "").strip()
+    if not raw:
+        return []
+    parts = re.split(r"\n(?=\s*curl(?:\.exe)?\s)|\n\s*\n", raw)
+    return [b.strip() for b in parts if b.strip()]
 
 
 def _quoted_value(pattern, text):

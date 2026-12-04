@@ -38,7 +38,7 @@ def parse_curl(text):
 
 
 def _find_message_request(raw):
-    blocks = [b.strip() for b in re.split(r"\n\s*\n", raw) if b.strip()]
+    blocks = [b.strip() for b in re.split(r"\n(?=\s*curl(?:\.exe)?\s)|\n\s*\n", raw) if b.strip()]
     cmds = [parse_curl(b) for b in blocks]
     return next((c for c in cmds if c["url"] and "/messages" in c["url"]
                  and c["method"] == "POST"), None)
@@ -126,6 +126,7 @@ def main():
 
     child_env = os.environ.copy()
     child_env["QA_COOKIE"] = cookie
+    child_env["PYTHONIOENCODING"] = "utf-8"
     cmd = [sys.executable, skill_script("collect.py"),
            "--questions", str(target_path.resolve()), "--config", str(cfg_path)]
     if a.failed:
