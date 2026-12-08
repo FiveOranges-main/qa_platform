@@ -314,7 +314,8 @@ Excel 中若含评判标准列，平台会优先按表内标准判卷；五个�
 | POST | `/api/credentials/clear` | 清空内存凭证 |
 | GET | `/tasks` | 任务列表 |
 | GET | `/api/tasks/<id>` | 任务详情 |
-| POST | `/api/tasks` | 创建任务 |
+| POST | `/api/tasks` | 创建任务；支持 `request_id` 幂等，重复提交返回原任务 |
+| POST | `/api/tasks/batch` | 批量操作任务：cancel/resume/archive/unarchive/delete/restore/purge |
 | POST | `/api/tasks/<id>/confirm` | 确认过滤字段 / 提交审核 |
 | POST | `/api/tasks/<id>/resume` | 续跑 |
 | POST | `/api/tasks/<id>/cancel` | 取消 |

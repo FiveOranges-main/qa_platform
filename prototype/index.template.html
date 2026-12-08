@@ -130,6 +130,7 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
 .kpi:last-child{border-right:0;margin-right:0;padding-right:0}
 .kpi b{font-size:18px;font-weight:700;line-height:1}
 .kpi span{font-size:11.5px;color:var(--muted)}
+.kpi small{display:block;font-size:10.5px;color:var(--hint);margin-top:2px;white-space:nowrap}
 .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .toolbar .search{flex:1;min-width:220px}
 .toolbar select{width:auto;min-width:140px}
@@ -152,6 +153,11 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
 .action-cell{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 .action-cell .btn{padding:5px 10px;font-size:11.5px;white-space:nowrap}
 .task-cards{display:none}
+.task-check{width:34px;text-align:center}
+.task-check input{width:auto}
+.batch-bar{display:none;align-items:center;gap:8px;flex-wrap:wrap;background:var(--blue-bg);border:1px solid #cfe0ff;border-radius:9px;padding:9px 12px;margin-bottom:12px;font-size:12px}
+.batch-bar.on{display:flex}
+.batch-bar b{font-size:12.5px}
 
 /* 重设计：待处理优先与详情抽屉 */
 .attention-strip{display:none;gap:12px;align-items:stretch;margin-bottom:16px}
@@ -252,10 +258,12 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
 <main class="main">
 
 <section class="view on" id="v-dash">
-  <h1>总览</h1><p class="sub">查看当前测试进度、最近任务和快速入口</p>
+  <h1>总览</h1><p class="sub">查看当前工作态势、最近任务和模型状态 <span class="hint" id="modelHint">模型状态检查中…</span></p>
   <div class="kpi-strip" id="dashKpis">
-    <div class="kpi"><b>—</b><span>累计任务</span></div><div class="kpi"><b>—</b><span>最近通过率</span></div>
-    <div class="kpi"><b>—</b><span>最近用例数</span></div><div class="kpi"><b>—</b><span>最近耗时</span></div>
+    <div class="kpi"><div><b>—</b><span>累计任务</span></div><small>全部状态合计</small></div>
+    <div class="kpi"><div><b>—</b><span>运行中</span></div><small>排队 / 采集 / 判定 / 报告</small></div>
+    <div class="kpi"><div><b>—</b><span>最近判定通过率</span></div><small>近 7 天 · 已完成任务</small></div>
+    <div class="kpi"><div><b>—</b><span>平均耗时</span></div><small>近 7 天 · 已完成任务</small></div>
   </div>
   <div class="card">
     <div class="page-head" style="margin-bottom:10px"><h3 style="margin:0">最近任务</h3><div class="sp"></div><button class="btn ghost" onclick="go('tasks')">查看全部</button></div>
@@ -263,15 +271,6 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
       <tr><td colspan="5" class="muted">加载中…</td></tr>
     </tbody></table></div>
     <div class="task-cards" id="dashCards"><div class="muted">加载中…</div></div>
-  </div>
-  <div class="card">
-    <h3>快速开始</h3>
-    <div style="display:flex;gap:10px;flex-wrap:wrap">
-      <button class="btn" onclick="go('new')">＋ 新建任务</button>
-      <button class="btn ghost" onclick="go('report')">查看报告</button>
-      <button class="btn ghost" onclick="go('profile')">管理判卷标准</button>
-      <span class="hint" id="modelHint">模型状态检查中…</span>
-    </div>
   </div>
 </section>
 
@@ -296,9 +295,21 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
       <button data-filter="done" onclick="setTaskFilter('done')">已完成</button>
       <button data-filter="attention" onclick="setTaskFilter('attention')">需处理</button>
       <button data-filter="cancelled" onclick="setTaskFilter('cancelled')">已取消</button>
+      <button data-filter="archived" onclick="setTaskFilter('archived')">已归档</button>
+      <button data-filter="deleted" onclick="setTaskFilter('deleted')">已删除</button>
+    </div>
+    <div class="batch-bar" id="batchBar">
+      <b id="batchCount">已选择 0 个任务</b>
+      <button class="btn ghost" data-action="cancel" onclick="batchAction('cancel')">取消任务</button>
+      <button class="btn ghost" data-action="resume" onclick="batchAction('resume')">继续运行</button>
+      <button class="btn ghost" data-action="archive" onclick="batchAction('archive')">归档</button>
+      <button class="btn ghost" data-action="delete" onclick="batchAction('delete')">删除</button>
+      <button class="btn ghost" data-action="restore" onclick="batchAction('restore')">恢复</button>
+      <button class="btn ghost" data-action="purge" onclick="batchAction('purge')">彻底删除</button>
+      <button class="btn ghost" onclick="clearSelection()">清空选择</button>
     </div>
     <div class="task-table-wrap">
-      <table class="task-table"><thead><tr><th>任务</th><th>状态</th><th>进度</th><th>结果</th><th>操作</th></tr></thead><tbody id="taskCenterRows"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody></table>
+      <table class="task-table"><thead><tr><th class="task-check"><input type="checkbox" id="taskSelectAll" onchange="toggleSelectAll(this.checked)"></th><th>任务</th><th>状态</th><th>进度</th><th>结果</th><th>操作</th></tr></thead><tbody id="taskCenterRows"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody></table>
     </div>
     <div class="task-cards" id="taskCenterCards"><div class="muted">加载中…</div></div>
   </div>
@@ -506,7 +517,7 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
       <h3>Step 4 · 确认创建</h3>
       <div id="payloadPlain" class="hint">完成表单后会在这里显示设置摘要</div>
       <details style="margin-top:10px"><summary>高级：查看系统参数</summary><div class="code" id="payload"></div></details>
-      <div class="wizard-actions"><button class="btn ghost" onclick="setWizardStep(3)">上一步</button><div class="sp"></div><button class="btn" onclick="createTask()">创建任务</button><span class="hint" id="ntMsg">请核对上方摘要</span></div>
+      <div class="wizard-actions"><button class="btn ghost" onclick="setWizardStep(3)">上一步</button><div class="sp"></div><button class="btn" id="ntCreateBtn" onclick="createTask()">创建任务</button><span class="hint" id="ntMsg">请核对上方摘要</span></div>
     </div>
   </div>
 </section>
@@ -759,6 +770,9 @@ async function api(path,opts){
 let TASKS={};
 let LAST_TASKS=[];
 let TASK_FILTER='all';
+let SELECTED_TASKS=new Set();
+let CREATING=false;
+let CREATE_REQUEST_ID='';
 let CURRENT_TASK_ID='';
 let REVIEW_ITEMS=[];
 const STATE_LABELS={CREATED:'已创建',VALIDATING:'校验中',EXPANDING:'拓展中',WAIT_CONFIRM:'待确认',COLLECTING:'采集中',SCORING:'判定中',REPORTING:'报告中',DONE:'已完成',PAUSED:'已暂停',FAILED:'失败',CANCELLED:'已取消'};
@@ -817,25 +831,38 @@ function taskActions(t){
 function renderRecent(tasks){
   const el=document.getElementById('recentRows');if(!el)return;
   TASKS=Object.fromEntries(tasks.map(t=>[t.task_id,t]));
-  const list=tasks.slice(0,6);
+  const visible=(tasks||[]).filter(t=>!t.deleted_at);
+  const list=visible.filter(t=>!t.archived_at).slice(0,6);
+  const empty='<div class="muted">暂无任务。<button class="btn" style="margin-left:8px" onclick="go(\'new\')">创建第一个任务</button></div>';
   el.innerHTML=list.map(t=>`<tr onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer">
     <td><div class="task-title">${esc(t.title)}</div>${taskMetaHtml(t)}</td>
     <td class="nowrap">${stateBadge(t.state)}</td>
     <td>${taskProgressHtml(t)}</td>
     <td class="nowrap">${taskResultHtml(t)}</td>
-    <td><div class="action-cell" onclick="event.stopPropagation()">${taskActions(t)}</div></td></tr>`).join('')||'<tr><td colspan="5" class="muted">暂无任务</td></tr>';
+    <td><div class="action-cell" onclick="event.stopPropagation()">${taskActions(t)}</div></td></tr>`).join('')||`<tr><td colspan="5">${empty}</td></tr>`;
   const cards=document.getElementById('dashCards');
   if(cards)cards.innerHTML=list.map(t=>`<div class="card" onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer;margin-bottom:10px">
     <div class="task-title">${esc(t.title||t.task_id)}</div>${taskMetaHtml(t)}
     <div style="margin-top:8px">${stateBadge(t.state)}</div>${taskProgressHtml(t)}
-    <div class="action-cell" style="justify-content:flex-start;margin-top:8px" onclick="event.stopPropagation()">${taskActions(t)}</div></div>`).join('')||'<div class="muted">暂无任务</div>';
+    <div class="action-cell" style="justify-content:flex-start;margin-top:8px" onclick="event.stopPropagation()">${taskActions(t)}</div></div>`).join('')||empty;
+  const cutoff=Date.now()-7*86400000;
+  const recentDone=visible.filter(t=>t.state==='DONE'&&Number(t.judged||0)>0&&new Date(String(t.created_at||'').replace(' ','T')).getTime()>=cutoff);
+  const totalJudged=recentDone.reduce((n,t)=>n+Number(t.judged||0),0);
+  const totalPassed=recentDone.reduce((n,t)=>n+Number(t.passed||0),0);
+  const passRate=totalJudged?Math.round(totalPassed/totalJudged*1000)/10:null;
+  const elapsedList=recentDone.filter(t=>Number(t.elapsed||0)>0).map(t=>Number(t.elapsed));
+  const avgElapsed=elapsedList.length?Math.round(elapsedList.reduce((a,b)=>a+b,0)/elapsedList.length):null;
   const ns=document.querySelectorAll('#dashKpis .kpi b');
   if(ns.length>=4){
-    const latest=tasks[0]||{};
-    ns[0].textContent=tasks.length;
-    ns[1].textContent=latest.judged?(Math.round(latest.passed/Math.max(latest.judged,1)*100)+'%'):'—';
-    ns[2].textContent=latest.case_count||0;
-    ns[3].textContent=latest.elapsed?(Math.round(latest.elapsed)+'s'):'—';
+    ns[0].textContent=visible.length;
+    ns[1].textContent=visible.filter(t=>taskStatusGroup(t.state)==='running'&&!t.archived_at).length;
+    ns[2].textContent=passRate===null?'—':(passRate+'%');
+    ns[3].textContent=avgElapsed===null?'—':(avgElapsed+'s');
+  }
+  const subs=document.querySelectorAll('#dashKpis .kpi small');
+  if(subs.length>=4){
+    subs[2].textContent='近 7 天 · '+recentDone.length+' 个已完成任务';
+    subs[3].textContent='近 7 天 · '+elapsedList.length+' 个已完成任务';
   }
 }
 async function confirmTask(id,btn){
@@ -1009,6 +1036,58 @@ function renderReports(tasks){
   const diff=document.getElementById('diffCard');
   if(diff)diff.style.display=done.length?'block':'none';
 }
+function toggleTaskSelection(id,checked){
+  if(checked)SELECTED_TASKS.add(id);else SELECTED_TASKS.delete(id);
+  updateBatchBar();
+}
+function toggleSelectAll(checked){
+  const list=filteredTaskList();
+  list.forEach(t=>{if(checked)SELECTED_TASKS.add(t.task_id);else SELECTED_TASKS.delete(t.task_id)});
+  renderTaskCenter(LAST_TASKS);
+}
+function clearSelection(){SELECTED_TASKS.clear();renderTaskCenter(LAST_TASKS)}
+function updateBatchBar(){
+  const bar=document.getElementById('batchBar');if(!bar)return;
+  const count=SELECTED_TASKS.size;
+  bar.classList.toggle('on',count>0);
+  const label=document.getElementById('batchCount');if(label)label.textContent='已选择 '+count+' 个任务';
+  const selected=LAST_TASKS.filter(t=>SELECTED_TASKS.has(t.task_id));
+  const can={
+    cancel:selected.some(t=>taskStatusGroup(t.state)==='running'&&!t.deleted_at),
+    resume:selected.some(t=>['PAUSED','FAILED','CANCELLED'].includes(t.state)&&!t.deleted_at),
+    archive:selected.some(t=>!t.deleted_at&&!t.archived_at&&taskStatusGroup(t.state)!=='running'),
+    delete:selected.some(t=>!t.deleted_at),
+    restore:selected.some(t=>t.deleted_at),
+    purge:selected.some(t=>t.deleted_at)
+  };
+  bar.querySelectorAll('button[data-action]').forEach(b=>{b.disabled=!can[b.dataset.action]});
+  const all=document.getElementById('taskSelectAll');
+  if(all){const list=filteredTaskList();all.checked=list.length>0&&list.every(t=>SELECTED_TASKS.has(t.task_id))}
+}
+function taskDeleteAction(t){
+  const id=esc(t.task_id);
+  if(t.deleted_at)return `<button class="btn ghost" onclick="event.stopPropagation();batchAction('restore',['${id}'])">恢复</button><button class="btn ghost" onclick="event.stopPropagation();batchAction('purge',['${id}'])">彻底删除</button>`;
+  if(t.archived_at)return `<button class="btn ghost" onclick="event.stopPropagation();batchAction('unarchive',['${id}'])">取消归档</button><button class="btn ghost" onclick="event.stopPropagation();batchAction('delete',['${id}'])">删除</button>`;
+  return `<button class="btn ghost" onclick="event.stopPropagation();batchAction('delete',['${id}'])">删除</button>`;
+}
+async function batchAction(action,ids){
+  const target=(ids&&ids.length?ids:[...SELECTED_TASKS]).filter(Boolean);
+  if(!target.length){toast('请先选择任务','err');return}
+  const labels={cancel:'取消',resume:'继续运行',archive:'归档',unarchive:'取消归档',delete:'删除',restore:'恢复',purge:'彻底删除'};
+  const selected=LAST_TASKS.filter(t=>target.includes(t.task_id));
+  const active=selected.filter(t=>taskStatusGroup(t.state)==='running').length;
+  let msg='确定要'+labels[action]+' '+target.length+' 个任务吗？';
+  if(action==='delete'&&active)msg+='\n其中 '+active+' 个运行中任务会被跳过，需先取消。';
+  if(action==='purge')msg='此操作不可恢复，包括报告和采集结果。\n确定彻底删除 '+target.length+' 个任务吗？';
+  if(['cancel','archive','delete','purge'].includes(action)&&!confirm(msg))return;
+  try{
+    const r=await api('/api/tasks/batch',{method:'POST',body:JSON.stringify({ids:target,action:action})});
+    toast(labels[action]+'完成：成功 '+r.succeeded+' 个，跳过 '+r.failed+' 个');
+    if(!ids)clearSelection();
+    if(['delete','purge'].includes(action)&&target.includes(CURRENT_TASK_ID)){closeTaskDetail();CURRENT_TASK_ID=''}
+    await boot();
+  }catch(e){toast(labels[action]+'失败：'+e.message,'err')}
+}
 function setTaskFilter(f){
   TASK_FILTER=f;
   document.querySelectorAll('#taskFilterTabs button').forEach(b=>b.classList.toggle('on',b.dataset.filter===f));
@@ -1022,7 +1101,10 @@ function taskStatusGroup(s){
 }
 function filteredTaskList(){
   let list=LAST_TASKS||[];
-  if(TASK_FILTER!=='all')list=list.filter(t=>taskStatusGroup(t.state)===TASK_FILTER);
+  if(TASK_FILTER==='archived')list=list.filter(t=>t.archived_at);
+  else if(TASK_FILTER==='deleted')list=list.filter(t=>t.deleted_at);
+  else list=list.filter(t=>!t.archived_at&&!t.deleted_at);
+  if(!['all','archived','deleted'].includes(TASK_FILTER))list=list.filter(t=>taskStatusGroup(t.state)===TASK_FILTER);
   const q=(document.getElementById('taskSearch')?.value||'').trim().toLowerCase();
   if(q)list=list.filter(t=>((t.title||'')+' '+(t.task_id||'')).toLowerCase().includes(q));
   const p=document.getElementById('taskProfileFilter')?.value||'';
@@ -1087,16 +1169,20 @@ function renderTaskCenter(tasks){
     kpis[4].textContent=done.length?pass+'%':'—';
   }
   const list=filteredTaskList();
-  if(rows)rows.innerHTML=list.map(t=>`<tr class="${taskStatusGroup(t.state)==='attention'?'task-row-attention':''}" onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer">
+  if(rows)rows.innerHTML=list.map(t=>`<tr class=" ${taskStatusGroup(t.state)==='attention'&&!t.archived_at&&!t.deleted_at?'task-row-attention':''}" onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer">
+    <td class="task-check" onclick="event.stopPropagation()"><input type="checkbox" ${SELECTED_TASKS.has(t.task_id)?'checked':''} onchange="toggleTaskSelection('${esc(t.task_id)}',this.checked)"></td>
     <td><div class="task-title">${esc(t.title||t.task_id)}</div>${taskMetaHtml(t)}</td>
-    <td class="nowrap">${stateBadge(t.state)}</td>
+    <td class="nowrap">${stateBadge(t.state)}${t.deleted_at?' <span class="badge b-fail">已删除</span>':''}${t.archived_at?' <span class="badge b-info">已归档</span>':''}</td>
     <td>${taskProgressHtml(t)}</td>
     <td class="nowrap">${taskResultHtml(t)}</td>
-    <td><div class="action-cell" onclick="event.stopPropagation()">${taskActions(t)}</div></td></tr>`).join('')||'<tr><td colspan="5" class="muted">没有符合条件的任务</td></tr>';
+    <td><div class="action-cell" onclick="event.stopPropagation()">${taskActions(t)}${taskDeleteAction(t)}</div></td></tr>`).join('')||'<tr><td colspan="6" class="muted">没有符合条件的任务</td></tr>';
   if(cards)cards.innerHTML=list.map(t=>`<div class="card" onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer;margin-bottom:10px">
     <div class="head" style="margin-bottom:8px"><div><div class="task-title">${esc(t.title||t.task_id)}</div>${taskMetaHtml(t)}</div><div class="sp"></div>${stateBadge(t.state)}</div>
     ${taskProgressHtml(t)}<div style="margin-top:8px">${taskResultHtml(t)}</div>
-    <div class="action-cell" style="justify-content:flex-start;margin-top:10px" onclick="event.stopPropagation()">${taskActions(t)}</div></div>`).join('')||'<div class="muted">没有符合条件的任务</div>';
+    <div class="action-cell" style="justify-content:flex-start;margin-top:10px" onclick="event.stopPropagation()">${taskActions(t)}${taskDeleteAction(t)}</div></div>`).join('')||'<div class="muted">没有符合条件的任务</div>';
+  const validIds=new Set(LAST_TASKS.map(t=>t.task_id));
+  [...SELECTED_TASKS].forEach(id=>{if(!validIds.has(id))SELECTED_TASKS.delete(id)});
+  updateBatchBar();
 }
 function renderProfileCards(list){
   const el=document.getElementById('profileGrid');if(!el)return;
@@ -1120,16 +1206,44 @@ function renderProfileCards(list){
     else if(sel.options.length)sel.value=sel.options[0].value;
   }
 }
+function getCreateRequestId(){
+  if(CREATE_REQUEST_ID)return CREATE_REQUEST_ID;
+  try{CREATE_REQUEST_ID=sessionStorage.getItem('qa_create_request_id')||''}catch(e){}
+  if(!CREATE_REQUEST_ID){
+    CREATE_REQUEST_ID=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():('r-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+    try{sessionStorage.setItem('qa_create_request_id',CREATE_REQUEST_ID)}catch(e){}
+  }
+  return CREATE_REQUEST_ID;
+}
+function clearCreateRequestId(){
+  CREATE_REQUEST_ID='';
+  try{sessionStorage.removeItem('qa_create_request_id')}catch(e){}
+}
 async function createTask(){
+  if(CREATING)return;
   const msg=document.getElementById('ntMsg');
+  const btn=document.getElementById('ntCreateBtn');
   if(!CASES_INLINE.length){msg.textContent='请先上传 Excel 测试用例集';return}
+  CREATING=true;
+  if(btn){btn.disabled=true;btn.textContent='创建中…'}
   try{
     const exp=document.getElementById('seg-exp').classList.contains('on');
-    const res=await api('/api/tasks',{method:'POST',body:JSON.stringify(buildPayload(exp))});
+    const payload=buildPayload(exp);
+    payload.request_id=getCreateRequestId();
+    const res=await api('/api/tasks',{method:'POST',body:JSON.stringify(payload)});
     const cookies=(res.credentials||[]).reduce((n,c)=>n+(c.cookie_count||0),0);
-    msg.textContent='已创建任务 · 当前'+stateLabel(res.state)+(cookies?' · 已保存登录信息（'+cookies+' 项）':'');
+    if(res.existing&&res.duplicate_request){
+      msg.textContent='检测到重复提交，已打开原任务。';
+      toast('该任务已创建，已为你打开原任务');
+    }else{
+      msg.textContent='已创建任务 '+esc(res.title||payload.title)+' · 当前'+stateLabel(res.state)+(cookies?' · 已保存登录信息（'+cookies+' 项）':'');
+      toast('任务已创建：'+(res.title||payload.title));
+    }
+    clearCreateRequestId();
     await boot();
+    if(res.task_id)await openTaskDetail(res.task_id);
   }catch(e){msg.textContent='创建失败：'+e.message}
+  finally{CREATING=false;if(btn){btn.disabled=false;btn.textContent='创建任务'}}
 }
 saveProf=async function(){
   const isNew=isNewProf();

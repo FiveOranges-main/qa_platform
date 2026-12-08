@@ -48,7 +48,11 @@ def init_db():
           payload TEXT,
           retry_after REAL,
           watchdog_retries INTEGER DEFAULT 0,
-          report_path TEXT
+          report_path TEXT,
+          request_id TEXT,
+          title TEXT,
+          archived_at TEXT,
+          deleted_at TEXT
         );
         CREATE TABLE IF NOT EXISTS events(
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -95,6 +99,13 @@ def init_db():
         for col, decl in (("expires_at", "REAL"), ("heartbeat_at", "TEXT")):
             if col not in cols:
                 conn.execute("ALTER TABLE account_locks ADD COLUMN %s %s" % (col, decl))
+        task_cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
+        for col, decl in (("request_id", "TEXT"), ("title", "TEXT"),
+                          ("archived_at", "TEXT"), ("deleted_at", "TEXT")):
+            if col not in task_cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN %s %s" % (col, decl))
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_request_id "
+                     "ON tasks(request_id) WHERE request_id IS NOT NULL")
         conn.execute("DELETE FROM account_locks WHERE expires_at IS NOT NULL AND expires_at < ?",
                      (time.time(),))
         conn.execute("UPDATE processes SET status='interrupted', ended_at=? WHERE status='running'",
@@ -115,22 +126,23 @@ def _row(row):
 
 def save_task(task_id, state, profile=None, mode=None, target=None, account=None,
               error=None, payload=None, retry_after=None, watchdog_retries=None,
-              report_path=None):
+              report_path=None, request_id=None, title=None):
     with _LOCK, connect() as conn:
         row = conn.execute("SELECT * FROM tasks WHERE task_id=?", (task_id,)).fetchone()
         created = row["created_at"] if row else now()
         if row is None:
             conn.execute(
-                "INSERT INTO tasks(task_id,state,profile,mode,target,account,created_at,updated_at,error,payload,retry_after,watchdog_retries,report_path) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO tasks(task_id,state,profile,mode,target,account,created_at,updated_at,error,payload,retry_after,watchdog_retries,report_path,request_id,title) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (task_id, state, profile, mode, target, account, created, now(), error,
                  json.dumps(payload or {}, ensure_ascii=False), retry_after,
-                 watchdog_retries or 0, report_path))
+                 watchdog_retries or 0, report_path, request_id, title))
         else:
             fields = {"state": state, "updated_at": now()}
             for k, v in (("profile", profile), ("mode", mode), ("target", target),
                          ("account", account), ("error", error), ("retry_after", retry_after),
-                         ("report_path", report_path)):
+                         ("report_path", report_path), ("request_id", request_id),
+                         ("title", title)):
                 if v is not None:
                     fields[k] = v
             if payload is not None:
@@ -139,6 +151,30 @@ def save_task(task_id, state, profile=None, mode=None, target=None, account=None
                 fields["watchdog_retries"] = watchdog_retries
             conn.execute("UPDATE tasks SET %s WHERE task_id=?" % ",".join("%s=?" % k for k in fields),
                          tuple(fields.values()) + (task_id,))
+
+
+def find_by_request_id(request_id):
+    if not request_id:
+        return None
+    with _LOCK, connect() as conn:
+        return _row(conn.execute("SELECT * FROM tasks WHERE request_id=?", (request_id,)).fetchone())
+
+
+def update_task_fields(task_id, fields):
+    allowed = {"state", "archived_at", "deleted_at", "error", "updated_at", "title"}
+    data = {k: v for k, v in (fields or {}).items() if k in allowed}
+    if not data:
+        return
+    data["updated_at"] = now()
+    with _LOCK, connect() as conn:
+        conn.execute("UPDATE tasks SET %s WHERE task_id=?" % ",".join("%s=?" % k for k in data),
+                     tuple(data.values()) + (task_id,))
+
+
+def purge_task(task_id):
+    with _LOCK, connect() as conn:
+        for table in ("tasks", "events", "account_locks", "processes", "baselines", "model_runs"):
+            conn.execute("DELETE FROM %s WHERE task_id=?" % table, (task_id,))
 
 
 def get_task(task_id):

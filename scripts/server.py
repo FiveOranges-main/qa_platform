@@ -199,6 +199,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, parse_xlsx_cases(raw, body.get("filename", "")))
                 except ValueError as e:
                     return self._json(400, {"error": str(e)})
+            if path in ("/api/tasks/batch", "/tasks/batch"):
+                ids = body.get("ids") or []
+                if not isinstance(ids, list):
+                    return self._json(400, {"error": "ids 必须是数组"})
+                action = str(body.get("action") or "").strip()
+                if action not in ("cancel", "resume", "archive", "unarchive", "delete", "restore", "purge"):
+                    return self._json(400, {"error": "不支持的批量操作"})
+                return self._json(200, engine.batch_tasks(ids, action))
             if path in ("/api/tasks", "/tasks"):
                 result = engine.create_task(body)
                 return self._json(201 if not result.get("existing") else 200, result)

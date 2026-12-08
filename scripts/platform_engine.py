@@ -8,6 +8,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -298,6 +299,27 @@ def create_task(payload):
     existing = store.get_task(task_id)
     if existing:
         return {"task_id": task_id, "state": existing["state"], "existing": True}
+    request_id = str(payload.get("request_id") or "").strip()
+    if request_id:
+        duplicate = store.find_by_request_id(request_id)
+        if duplicate:
+            return {"task_id": duplicate["task_id"], "state": duplicate["state"],
+                    "existing": True, "duplicate_request": True,
+                    "title": task_brief(duplicate)["title"]}
+
+    base_title = str(payload.get("title") or "").strip() or task_id
+    taken = {str((r.get("payload") or {}).get("title") or "").strip()
+             for r in store.list_tasks() if not r.get("deleted_at") and not r.get("archived_at")}
+    if base_title in taken:
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        candidate = "%s · %s" % (base_title, stamp)
+        i = 2
+        while candidate in taken:
+            candidate = "%s · %s-%d" % (base_title, stamp, i)
+            i += 1
+        payload["title"] = candidate
+    else:
+        payload["title"] = base_title
 
     rd.mkdir(parents=True, exist_ok=True)
     cases_cfg = payload.get("cases") or {}
@@ -371,7 +393,8 @@ def create_task(payload):
     stored["source"] = src
     stored.setdefault("execution", {})
     store.save_task(task_id, state, profile=profile_name, mode=mode, target=assistant,
-                    account=account, payload=stored)
+                    account=account, payload=stored, request_id=request_id or None,
+                    title=payload["title"])
     store.event(task_id, state, "created", "cases=%d mode=%s" % (len(cases), mode))
     write_profile_index()
     if not need_confirm:
@@ -432,6 +455,86 @@ def cancel_task(task_id):
     store.release_lock(task_id)
     store.event(task_id, "CANCELLED", "cancel", "终止子进程 %s" % stopped)
     return {"task_id": task_id, "state": "CANCELLED", "stopped_pids": stopped}
+
+
+def batch_tasks(ids, action):
+    """批量任务操作；返回逐项结果，跳过项必须给出明确原因。"""
+    results = []
+    seen = set()
+    for raw in ids or []:
+        task_id = str(raw or "").strip()
+        if not task_id or task_id in seen:
+            continue
+        seen.add(task_id)
+        row = store.get_task(task_id)
+        if not row:
+            results.append({"task_id": task_id, "ok": False, "reason": "任务不存在"})
+            continue
+        state = row["state"]
+        try:
+            if action == "cancel":
+                if state not in ACTIVE_STATES:
+                    results.append({"task_id": task_id, "ok": False, "reason": "当前状态无需取消"})
+                else:
+                    cancel_task(task_id)
+                    results.append({"task_id": task_id, "ok": True, "action": "cancel"})
+            elif action == "resume":
+                if state not in ("PAUSED", "FAILED", "CANCELLED"):
+                    results.append({"task_id": task_id, "ok": False, "reason": "当前状态不能续跑"})
+                else:
+                    resume_task(task_id)
+                    results.append({"task_id": task_id, "ok": True, "action": "resume"})
+            elif action == "archive":
+                if state in ACTIVE_STATES or row.get("deleted_at"):
+                    results.append({"task_id": task_id, "ok": False, "reason": "运行中或已删除任务不能归档"})
+                else:
+                    store.update_task_fields(task_id, {"archived_at": store.now()})
+                    store.event(task_id, row["state"], "archived", "任务已归档")
+                    results.append({"task_id": task_id, "ok": True, "action": "archive"})
+            elif action == "unarchive":
+                if not row.get("archived_at"):
+                    results.append({"task_id": task_id, "ok": False, "reason": "任务未归档"})
+                else:
+                    store.update_task_fields(task_id, {"archived_at": None})
+                    store.event(task_id, row["state"], "unarchived", "任务已恢复")
+                    results.append({"task_id": task_id, "ok": True, "action": "unarchive"})
+            elif action == "delete":
+                if state in ACTIVE_STATES:
+                    results.append({"task_id": task_id, "ok": False, "reason": "运行中任务需先取消"})
+                elif row.get("deleted_at"):
+                    results.append({"task_id": task_id, "ok": False, "reason": "任务已在回收站"})
+                else:
+                    store.event(task_id, row["state"], "deleted", "任务已移入回收站")
+                    store.update_task_fields(task_id, {"deleted_at": store.now()})
+                    results.append({"task_id": task_id, "ok": True, "action": "delete"})
+            elif action == "restore":
+                if not row.get("deleted_at"):
+                    results.append({"task_id": task_id, "ok": False, "reason": "任务未在回收站"})
+                else:
+                    store.update_task_fields(task_id, {"deleted_at": None})
+                    store.event(task_id, row["state"], "restored", "任务已从回收站恢复")
+                    results.append({"task_id": task_id, "ok": True, "action": "restore"})
+            elif action == "purge":
+                if not row.get("deleted_at"):
+                    results.append({"task_id": task_id, "ok": False, "reason": "仅回收站任务可彻底删除"})
+                else:
+                    rd = run_dir(task_id)
+                    try:
+                        shutil.rmtree(rd)
+                    except OSError:
+                        pass
+                    credential_store.delete("QA_COOKIE", task_id)
+                    credential_store.delete("K3_COOKIE", task_id)
+                    store.release_lock(task_id)
+                    store.purge_task(task_id)
+                    results.append({"task_id": task_id, "ok": True, "action": "purge"})
+            else:
+                results.append({"task_id": task_id, "ok": False, "reason": "未知操作: %s" % action})
+        except Exception as e:
+            results.append({"task_id": task_id, "ok": False, "reason": str(e)})
+    return {"action": action, "total": len(results),
+            "succeeded": sum(1 for r in results if r["ok"]),
+            "failed": sum(1 for r in results if not r["ok"]), "results": results}
 
 
 def _run_task(task_id):
@@ -808,6 +911,7 @@ def task_brief(row):
         "profile": row["profile"], "target": row["target"], "title": task.get("title", row["task_id"]),
         "case_count": len(cases), "passed": passed, "collected": collected, "judged": judged,
         "elapsed": elapsed, "created_at": row["created_at"], "error": row.get("error") or "",
+        "archived_at": row.get("archived_at") or "", "deleted_at": row.get("deleted_at") or "",
         "execution": execution,
     }
 
