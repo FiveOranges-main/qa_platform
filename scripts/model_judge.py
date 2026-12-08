@@ -127,27 +127,40 @@ def extract_json(text):
 
 def system_prompt(profile, mode):
     principle = profile.get("principle", "")
+    criteria_schema = ('"criteria_checks":[{"source":"expected|key_checks|negative_criteria",'
+                       '"criterion":"表内标准原文","result":"hit|miss|uncertain",'
+                       '"evidence":"本轮回答中的原文依据"}],'
+                       '"table_verdict":"pass|conditional|fail|unknown"')
     if mode == "binary":
-        schema = ('{"items":[{"qid":"题号",'
+        schema = ('{"items":[{"qid":"题号",%s,'
                   '"verdict":"通过|不通过|未采集",'
-                  '"reason":"判定依据"}]}')
-        extra = "verdict 必须是 profile.verdicts 中允许的中文 label 之一。"
+                  '"reason":"判定依据"}]}' % criteria_schema)
+        extra = ("判定顺序：先看表内评判标准，再看五维参考；"
+                 "verdict 必须是 profile.verdicts 中允许的中文 label 之一；"
+                 "表内标准与参考结论冲突时，按表内标准，并把 table_verdict 写清楚；"
+                 "没有表内标准时 criteria_checks 写空数组，table_verdict 写 unknown。")
     else:
         dims = ", ".join('%s(%s~%s)' % (
             d["key"], d.get("min", 0), d.get("max", 0)) for d in profile.get("dimensions", []))
-        schema = ('{"items":[{"qid":"题号","ask":"题面实际范围",%s,'
-                  '"why":"总理由","issues":["扣分点"],"miss":["漏答要点"]}]}' % dims)
+        schema = ('{"items":[{"qid":"题号","ask":"题面实际范围",%s,%s,'
+                  '"why":"总理由","issues":["扣分点"],"miss":["漏答要点"]}]}'
+                  % (criteria_schema, dims))
         thresholds = profile.get("thresholds", {})
         pass_line = thresholds.get("pass", 85)
         conditional = thresholds.get("conditional", 70)
-        extra = ("每项必须在括号内给出的范围内打分；不要按默认 0~5 打分；"
+        extra = ("判定顺序：先逐条核对表内评判标准，再给五维参考分；"
+                 "每项必须在括号内给出的范围内打分；不要按默认 0~5 打分；"
                  "总分满分 %s，%s 分及以上通过，%s 分及以上有条件通过；"
+                 "表内标准全部命中时不应给低分；表内关键值缺失或负例命中时不应给高分；"
+                 "五维分数只作为参考和区间内微调，不能推翻表内标准；"
                  "extra 只能取负数或 0；低于通过线的题 issues 不得为空；"
-                 "如果找不到明确扣分点，issues 也要写“未找到明确扣分点，需人工复核”，不允许留空数组。"
+                 "如果找不到明确扣分点，issues 也要写“未找到明确扣分点，需人工复核”，不允许留空数组；"
+                 "没有表内标准时 criteria_checks 写空数组，table_verdict 写 unknown。"
                  % (sum(d.get("max", 0) for d in profile.get("dimensions", [])), pass_line, conditional))
     return ("你是 QA 判读者。唯一判定口径如下，不得引入外部口径：\n%s\n\n"
             "理解式评分：先读题面定范围，只评题面问到的内容；答了没问的不算缺陷，"
             "只有无依据补充才扣。每轮必须基于本轮答案重新判定，不能沿用历史结论。\n"
+            "对表内标准逐条核对时，evidence 必须来自本轮回答原文，不得编造。\n"
             "只输出 JSON，不要解释。结构固定为：%s\n%s"
             % (principle, schema, extra))
 
@@ -161,6 +174,10 @@ def _user_payload(cases, results, profile):
             "qid": qid,
             "prompt": c.get("prompt", ""),
             "expected": c.get("expected", ""),
+            "key_checks": c.get("key_checks", ""),
+            "negative_criteria": c.get("negative_criteria", ""),
+            "gold_verdict": c.get("gold_verdict", ""),
+            "criteria_source": c.get("criteria_source", "none"),
             "answer": r.get("answer_text") or re.sub(r"<br\s*/?>", "\n", re.sub(r"<[^>]+>", "", r.get("answer_html", ""))),
         })
     return json.dumps({
@@ -182,6 +199,156 @@ def _normalize_items(obj, cases, profile):
     return {x["qid"]: x for x in items}
 
 
+def _norm_verdict(value):
+    v = str(value or "").strip().lower()
+    mapping = {
+        "pass": "pass", "通过": "pass", "yes": "pass", "true": "pass",
+        "conditional": "conditional", "条件通过": "conditional", "部分通过": "conditional",
+        "fail": "fail", "不通过": "fail", "no": "fail", "false": "fail",
+    }
+    return mapping.get(v, "unknown")
+
+
+def _case_has_table(case):
+    if case.get("criteria_source") == "table":
+        return True
+    return any(str(case.get(k) or "").strip() for k in (
+        "expected", "key_checks", "negative_criteria", "gold_verdict", "reference_reason"))
+
+
+def _normalize_checks(item):
+    raw = item.get("criteria_checks")
+    if not isinstance(raw, list):
+        return []
+    source_map = {
+        "正向标准": "expected", "预期": "expected", "expected": "expected",
+        "关键值": "key_checks", "核对关键值": "key_checks", "key_checks": "keychecks",
+        "负例": "negative_criteria", "不通过标准": "negative_criteria",
+        "negative_criteria": "negativecriteria",
+    }
+    result_map = {
+        "命中": "hit", "hit": "hit", "pass": "hit", "yes": "hit", "true": "hit",
+        "未命中": "miss", "miss": "miss", "fail": "miss", "no": "miss", "false": "miss",
+    }
+    checks = []
+    for x in raw:
+        if not isinstance(x, dict):
+            continue
+        source = str(x.get("source") or "expected").strip().lower()
+        source = source_map.get(source, source)
+        result = str(x.get("result") or "uncertain").strip().lower()
+        result = result_map.get(result, "uncertain")
+        evidence = str(x.get("evidence") or "").strip()
+        if result == "hit" and not evidence:
+            result = "uncertain"
+        checks.append({
+            "source": source,
+            "criterion": str(x.get("criterion") or "").strip(),
+            "result": result,
+            "evidence": evidence,
+        })
+    return checks
+
+
+def _scale_dimensions(item, profile, target_total):
+    dims = profile.get("dimensions", []) or []
+    positive = [d for d in dims if isinstance(d.get("max", 0), (int, float)) and d["max"] > 0]
+    extra = [d for d in dims if d.get("max", 0) == 0]
+    extra_sum = sum(item.get(d["key"], 0) for d in extra
+                    if isinstance(item.get(d.get("key")), (int, float)))
+    target_positive = max(0.0, float(target_total) - extra_sum)
+    raw_positive = sum(item.get(d["key"], 0) for d in positive
+                       if isinstance(item.get(d.get("key")), (int, float)))
+    weights = [max(0.0, float(item.get(d["key"], 0) or 0)) for d in positive]
+    if raw_positive <= 0 or sum(weights) <= 0:
+        weights = [float(d["max"]) for d in positive]
+    total_weight = sum(weights) or 1.0
+    allocated = 0.0
+    for d, weight in zip(positive, weights):
+        value = round(target_positive * weight / total_weight, 1)
+        value = min(value, float(d["max"]))
+        item[d["key"]] = value
+        allocated += value
+    if positive and abs(allocated - target_positive) > 0.05:
+        key = positive[0]["key"]
+        item[key] = round(float(item[key]) + (target_positive - allocated), 1)
+
+
+def _arbitrate_table_criteria(cases, items, profile):
+    """表内标准优先；五维评分只决定同区间内的具体分数。"""
+    case_map = {c["qid"]: c for c in cases}
+    mode = profile.get("verdict_mode", "score")
+    th = profile.get("thresholds", {}) or {}
+    pass_line = th.get("pass", 85)
+    conditional_line = th.get("conditional", 70)
+    dims = profile.get("dimensions", []) or []
+    max_sum = sum(d.get("max", 0) for d in dims if isinstance(d.get("max", 0), (int, float)))
+    labels = {v.get("key"): v.get("label") for v in profile.get("verdicts", [])}
+
+    for qid, item in items.items():
+        case = case_map.get(qid, {})
+        if not _case_has_table(case):
+            item["judge_source"] = "dimensions"
+            item.setdefault("table_verdict", "unknown")
+            item.setdefault("criteria_checks", [])
+            continue
+
+        item["judge_source"] = "table"
+        checks = _normalize_checks(item)
+        item["criteria_checks"] = checks
+        verdict = _norm_verdict(item.get("table_verdict"))
+        gold = _norm_verdict(case.get("gold_verdict"))
+        if gold != "unknown":
+            verdict = gold
+
+        negative_hit = any(c["source"] == "negativecriteria" and c["result"] == "hit" for c in checks)
+        if negative_hit:
+            verdict = "fail"
+        elif verdict == "unknown" and checks:
+            has_miss = any(c["result"] == "miss" for c in checks)
+            has_uncertain = any(c["result"] == "uncertain" for c in checks)
+            if has_miss:
+                verdict = "fail"
+            elif has_uncertain:
+                verdict = "conditional"
+            else:
+                verdict = "pass"
+        item["table_verdict"] = verdict
+
+        if mode == "binary":
+            if verdict == "pass":
+                item["verdict"] = labels.get("pass", "通过")
+            elif verdict == "fail":
+                item["verdict"] = labels.get("fail", "不通过")
+            elif verdict == "conditional":
+                item["verdict"] = labels.get("conditional", labels.get("pass", "通过"))
+            continue
+
+        raw_total = sum(item.get(d["key"], 0) for d in dims
+                        if isinstance(item.get(d.get("key")), (int, float)))
+        target = raw_total
+        if verdict == "pass":
+            target = max(raw_total, pass_line)
+        elif verdict == "conditional":
+            target = min(max(raw_total, conditional_line), pass_line - 1)
+        elif verdict == "fail":
+            target = min(raw_total, conditional_line - 1)
+        if max_sum:
+            target = min(target, max_sum)
+        _scale_dimensions(item, profile, target)
+
+        dim_band = ("pass" if raw_total >= pass_line else
+                    "conditional" if raw_total >= conditional_line else "fail")
+        if verdict != "unknown" and dim_band != verdict:
+            item["needs_review"] = True
+            item["review_reason"] = "表内标准与维度评分不一致，已按表内标准判定"
+
+        issues = item.get("issues")
+        if verdict in ("fail", "conditional") and (not isinstance(issues, list) or not issues):
+            item["issues"] = ["表内标准未完全命中，需人工复核"]
+    return items
+
+
 def judge(cases, results, profile):
     """返回 (judgements, meta)；judgements 可直接合并进 results.json。"""
     mode = profile.get("verdict_mode", "score")
@@ -191,6 +358,7 @@ def judge(cases, results, profile):
         {"role": "user", "content": user},
     ])
     items = _normalize_items(extract_json(raw), cases, profile)
+    items = _arbitrate_table_criteria(cases, items, profile)
     if mode == "binary":
         labels = {v["key"]: v["label"] for v in profile.get("verdicts", [])}
         allowed = set(labels.values()) | set(labels.keys())
@@ -288,11 +456,16 @@ def polish_prompt(template, field_values):
 
 def merge_judgements(results, judgements, profile):
     from render_report import compute_total
+    extra_keys = ("criteria_checks", "table_verdict", "judge_source",
+                  "needs_review", "review_reason", "gold_verdict")
     for qid, item in judgements.items():
         r = results.setdefault(qid, {})
         if profile.get("verdict_mode", "score") == "binary":
             r["verdict"] = item["verdict"]
             r["reason"] = item["reason"]
+            for k in extra_keys:
+                if k in item:
+                    r[k] = item[k]
         else:
             for k, v in item.items():
                 r[k] = v

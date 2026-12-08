@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import credential_store
-from curl_credentials import extract_credentials
+from curl_credentials import extract_credentials, parse_curl_command, split_blocks
 from platform_config import load_config, project_root, run_dir
 from xlsx_cases import parse_xlsx_cases
 import platform_engine as engine
@@ -53,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
             return True
         return self._authorized(query)
 
-    def _send(self, code, body, content_type="application/json; charset=utf-8"):
+    def _send(self, code, body, content_type="application/json; charset=utf-8", headers=None):
         if isinstance(body, (dict, list)):
             body = json.dumps(body, ensure_ascii=False).encode("utf-8")
         elif isinstance(body, str):
@@ -61,6 +61,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         origin = self._cors_origin()
         if origin:
             self.send_header("Access-Control-Allow-Origin", origin)
@@ -134,7 +136,13 @@ class Handler(BaseHTTPRequestHandler):
                 report = run_dir(task_id) / "report.html"
                 if not report.exists():
                     return self._json(404, {"error": "report not found"})
-                return self._send(200, report.read_text(encoding="utf-8"), "text/html; charset=utf-8")
+                headers = {}
+                download = (parse_qs(parts.query).get("download") or [""])[0].lower()
+                if download in ("1", "true", "yes"):
+                    safe_id = task_id.replace("/", "_").replace("\\", "_")
+                    headers["Content-Disposition"] = 'attachment; filename="report_%s.html"' % safe_id
+                return self._send(200, report.read_text(encoding="utf-8"),
+                                  "text/html; charset=utf-8", headers)
             if path in ("/", "/prototype", "/prototype/index.html"):
                 return self._serve_prototype()
             return self._serve_file(path)
@@ -158,6 +166,27 @@ class Handler(BaseHTTPRequestHandler):
                     parsed,
                 )
                 return self._json(200, summary)
+            if path in ("/api/curl/parse", "/curl/parse"):
+                text = str(body.get("curl_text") or "").strip()
+                if not text:
+                    return self._json(400, {"error": "请先粘贴 cURL"})
+                try:
+                    parsed = extract_credentials(text)
+                except ValueError as e:
+                    return self._json(400, {"error": str(e)})
+                blocks = [parse_curl_command(b) for b in split_blocks(text)]
+                message = next((b for b in blocks if b.get("is_message")), {})
+                return self._json(200, {
+                    "assistant_ref": parsed.get("assistant_ref", ""),
+                    "base_url": parsed.get("base_url", ""),
+                    "message_method": message.get("method", ""),
+                    "has_message": bool(parsed.get("has_message")),
+                    "block_count": parsed.get("block_count", 0),
+                    "cookie_names": sorted(parsed.get("cookies", {}).keys()),
+                    "cookie_count": len(parsed.get("cookies", {})),
+                    "csrf_found": bool(parsed.get("csrf")),
+                    "sanitized_curl": parsed.get("sanitized_curl", ""),
+                })
             if path in ("/api/credentials/clear", "/credentials/clear"):
                 credential_store.clear()
                 return self._json(200, {"cleared": True})

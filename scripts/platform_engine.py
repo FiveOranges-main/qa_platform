@@ -618,6 +618,14 @@ def _collect(task_id, rd, payload):
     answers = [v for v in progress.values() if isinstance(v, dict) and v.get("answer")]
     if not answers:
         raise PipelinePause("本轮无有效答案，请确认会话/Cookie 后重贴 cURL 并 resume")
+    cases = _read(rd / "cases.json", []) or []
+    unanswered = [str(c.get("qid", "")) for c in cases
+                  if c.get("qid") and not (progress.get(c["qid"]) or {}).get("answer")]
+    if unanswered:
+        shown = ", ".join(unanswered[:10])
+        if len(unanswered) > 10:
+            shown += " 等"
+        raise PipelinePause("仍有 %d 题未采集成功：%s；可稍后补采或重新续跑" % (len(unanswered), shown))
     errs = [v.get("err", "") for v in progress.values() if isinstance(v, dict) and v.get("err")]
     if any("401" in str(e) or "403" in str(e) or "session" in str(e).lower() for e in errs):
         raise PipelinePause("会话失效，请重贴 cURL 后 resume")

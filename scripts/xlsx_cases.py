@@ -2,6 +2,7 @@
 """解析 .xlsx 测试用例表为标准 cases 数组。
 
 仅依赖 Python 标准库；不写文件、不保存上传内容。
+支持表内评判标准列缺失：此时 case.criteria_source = "none"，后续按五维评分。
 """
 from __future__ import annotations
 
@@ -17,11 +18,18 @@ _ALIASES = {
     "category": ("category", "分类", "业务域", "模块", "类别", "分组"),
     "orig": ("orig", "原编号", "原用例编号", "原始编号", "来源题号"),
     "prompt": ("prompt", "测试问题", "问题", "题面", "测试题", "question"),
-    "expected": ("expected", "预期回答要点", "预期要点", "预期", "金标", "expected_answer"),
+    "expected": ("expected", "预期回答要点", "预期要点", "预期", "评判标准", "判定标准",
+                 "验收标准", "评分标准", "参考答案", "金标", "expected_answer", "gold_answer"),
+    "key_checks": ("key_checks", "keychecks", "核对关键值", "关键值", "核对点", "关键字段",
+                   "核对项", "校验点"),
+    "negative_criteria": ("negative_criteria", "negativecriteria", "不通过标准", "负例标准",
+                          "错误标准", "禁止出现", "反向标准"),
+    "gold_verdict": ("gold_verdict", "goldverdict", "人工判定", "金标判定", "判定结果", "判定", "verdict"),
+    "reference_reason": ("reference_reason", "referencereason", "判定依据", "判定理由", "reason"),
     "source": ("source", "来源", "用例来源"),
-    "negative_criteria": ("negativecriteria", "核对关键值", "负例标准", "不通过标准", "check"),
-    "reference_reason": ("referencereason", "判定依据", "判定理由", "reason"),
 }
+
+_CRITERIA_FIELDS = ("expected", "key_checks", "negative_criteria", "gold_verdict", "reference_reason")
 
 
 def _norm(value) -> str:
@@ -80,11 +88,17 @@ def _match_field(header: str):
     norm = _norm(header)
     if not norm:
         return None
+    candidates = []
     for field, aliases in _ALIASES.items():
         for alias in aliases:
-            if norm == _norm(alias) or _norm(alias) in norm:
+            a = _norm(alias)
+            if not a:
+                continue
+            if a == norm:
                 return field
-    return None
+            if a in norm:
+                candidates.append((len(a), field))
+    return max(candidates)[1] if candidates else None
 
 
 def _header_map(row: list[tuple[str, str]]) -> dict[str, str]:
@@ -109,11 +123,13 @@ def parse_xlsx_cases(data: bytes, filename: str = "") -> dict:
     header_index, header_map = -1, {}
     for i, row in enumerate(rows[:30]):
         candidate = _header_map(row)
-        if "prompt" in candidate and "expected" in candidate:
+        has_prompt = "prompt" in candidate
+        has_anchor = "qid" in candidate or any(f in candidate for f in _CRITERIA_FIELDS)
+        if has_prompt and has_anchor:
             header_index, header_map = i, candidate
             break
     if header_index < 0:
-        raise ValueError("未找到表头：需要同时包含“测试问题/prompt”和“预期回答要点/expected”列")
+        raise ValueError("未找到表头：需要“测试问题/prompt”列，并建议包含题号或评判标准列")
 
     cases = []
     for offset, row in enumerate(rows[header_index + 1:], start=1):
@@ -123,29 +139,44 @@ def parse_xlsx_cases(data: bytes, filename: str = "") -> dict:
             col = header_map.get(field)
             return values.get(col, "").strip() if col else ""
 
-        prompt, expected = get("prompt"), get("expected")
-        if not prompt or not expected:
+        prompt = get("prompt")
+        if not prompt:
             continue
+        expected = get("expected")
+        key_checks = get("key_checks")
+        negative = get("negative_criteria")
+        gold = get("gold_verdict")
+        reason = get("reference_reason")
+        has_table_criteria = any((expected, key_checks, negative, gold, reason))
+
         case = {
             "qid": get("qid") or "XLSX-%03d" % offset,
             "category": get("category") or "未分类",
             "prompt": prompt,
-            "expected": expected,
+            "expected": expected or key_checks or "",
             "source": get("source") or "original",
+            "criteria_source": "table" if has_table_criteria else "none",
+        }
+        if expected:
+            case["expected"] = expected
+        if key_checks:
+            case["key_checks"] = key_checks
+        if negative:
+            case["negative_criteria"] = negative
+        if gold:
+            case["gold_verdict"] = gold
+        if reason:
+            case["reference_reason"] = reason
+        case["criteria_columns"] = {
+            field: header_map[field] for field in _CRITERIA_FIELDS if field in header_map
         }
         orig = get("orig")
         if orig:
             case["orig"] = orig
-        neg = get("negative_criteria")
-        if neg:
-            case["negative_criteria"] = neg
-        reason = get("reference_reason")
-        if reason:
-            case["reference_reason"] = reason
         cases.append(case)
 
     if not cases:
-        raise ValueError("Excel 中没有解析到有效用例（测试问题和预期要点不能为空）")
+        raise ValueError("Excel 中没有解析到有效用例（至少要有“测试问题”列）")
 
     qids = [c["qid"] for c in cases]
     duplicates = sorted({q for q in qids if qids.count(q) > 1})
@@ -159,6 +190,9 @@ def parse_xlsx_cases(data: bytes, filename: str = "") -> dict:
             "header_row": header_index + 1,
             "case_count": len(cases),
             "columns": {k: v for k, v in header_map.items()},
+            "criteria_columns": {k: v for k, v in header_map.items() if k in _CRITERIA_FIELDS},
+            "table_criteria_count": sum(1 for c in cases if c["criteria_source"] == "table"),
+            "no_criteria_count": sum(1 for c in cases if c["criteria_source"] == "none"),
             "categories": sorted({c["category"] for c in cases}),
         },
     }

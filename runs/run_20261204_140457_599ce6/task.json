@@ -12,5 +12,12 @@
  },
  "mode": "run_only",
  "profile_sha256": "befb41963b41cb934b43aed9e91c576cbc6d395a87f818bc17c42999d1f866bf",
- "verdict_mode": "score"
+ "verdict_mode": "score",
+ "model": {
+  "name": "deepseek-v4.1-flash",
+  "version": "deepseek-v4.1-flash",
+  "provider": "openai",
+  "temperature": 0,
+  "api_url": "https://ws-nl1gtweo70eoqw84.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+ }
 }

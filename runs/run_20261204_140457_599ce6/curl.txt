@@ -1,4 +1,4 @@
-curl --url 'https://chatbox.smshj.com/api/v1/workspace/sessions/8e189263-cab9-4f88-82ee-4744002a6cc2/messages' \
+curl --url 'https://chatbox.smshj.com/api/v1/workspace/sessions/a0818509-028f-46fa-8369-e766d5d88426/messages' \
   -X POST \
   -H 'accept: */*' \
   -H 'accept-language: zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6' \
@@ -13,4 +13,4 @@ curl --url 'https://chatbox.smshj.com/api/v1/workspace/sessions/8e189263-cab9-4f
   -H 'sec-fetch-mode: cors' \
   -H 'sec-fetch-site: same-origin' \
   -H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0' \
-  --data-raw '{"prompt":"你好","referenceReportIds":[],"assistantRef":"erp-query"}'
+  --data-raw '{"prompt":"你好","referenceReportIds":[],"assistantRef":"cs-faq"}'

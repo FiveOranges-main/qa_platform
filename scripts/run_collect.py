@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from platform_config import env_name, load_config, skill_script
@@ -57,6 +58,24 @@ def _pending(questions, progress_path, force):
         return questions
     progress = json.loads(Path(progress_path).read_text(encoding="utf-8"))
     return [q for q in questions if not (progress.get(q["qid"]) or {}).get("answer")]
+
+
+_5XX_RE = re.compile(
+    r"(?:HTTP(?:\s+Error)?\s+)?5\d{2}\b|Bad\s+Gateway|Service\s+Unavailable|Gateway\s+Timeout|Internal\s+Server\s+Error",
+    re.I)
+
+
+def _is_5xx_error(err):
+    return bool(err and _5XX_RE.search(str(err)))
+
+
+def _failed_5xx(questions, progress_path):
+    if not Path(progress_path).exists():
+        return []
+    progress = json.loads(Path(progress_path).read_text(encoding="utf-8"))
+    return [q for q in questions
+            if not (progress.get(q["qid"]) or {}).get("answer")
+            and _is_5xx_error((progress.get(q["qid"]) or {}).get("err"))]
 
 
 def main():
@@ -137,7 +156,42 @@ def main():
     if a.failed:
         cmd.append("--failed")
     print("\n[批量采集] 调 collect.py ...")
-    sys.exit(subprocess.call(cmd, env=child_env))
+    rc = subprocess.call(cmd, env=child_env)
+    if rc != 0:
+        sys.exit(rc)
+
+    # 5xx 多为网关临时错误：只重试仍失败且错误码为 5xx 的题，不重跑已成功题。
+    try:
+        retry_limit = max(0, int(os.environ.get("QA_5XX_RETRY_LIMIT", "2")))
+    except ValueError:
+        retry_limit = 2
+    try:
+        retry_delay = max(0.0, float(os.environ.get("QA_5XX_RETRY_DELAY", "3")))
+    except ValueError:
+        retry_delay = 3.0
+
+    for attempt in range(1, retry_limit + 1):
+        failed = _failed_5xx(targets, out_path)
+        if not failed:
+            break
+        qids = ", ".join(str(q["qid"]) for q in failed)
+        print("\n[5xx即时重试] 第 %d 轮，失败 %d 题：%s" % (attempt, len(failed), qids))
+        retry_path = run_dir / "questions_5xx_retry.json"
+        retry_path.write_text(json.dumps(failed, ensure_ascii=False, indent=1), encoding="utf-8")
+        retry_cmd = [sys.executable, skill_script("collect.py"),
+                     "--questions", str(retry_path.resolve()), "--config", str(cfg_path)]
+        if a.failed:
+            retry_cmd.append("--failed")
+        if retry_delay:
+            time.sleep(retry_delay)
+        rrc = subprocess.call(retry_cmd, env=child_env)
+        if rrc in (3, 4):
+            sys.exit(rrc)
+        if rrc != 0:
+            print("[5xx即时重试] 子进程异常退出 exit=%s，停止重试" % rrc)
+            break
+        targets = failed
+    sys.exit(0)
 
 
 if __name__ == "__main__":

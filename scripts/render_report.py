@@ -281,8 +281,37 @@ def _build_detail(qid, scores, profile, helper, total):
     miss = scores.get("miss") or []
     why = scores.get("why") or ""
     att = profile.get("attribution", {}) or {}
-    rows = ['<table class=detail><colgroup><col style="width:100px"><col style="width:56px"><col style="width:60px"><col><col></colgroup>',
-            '<tr><th>维度</th><th>满分</th><th>得分</th><th>打分点（得分依据）</th><th>扣分点（失分依据）</th></tr>']
+    checks = scores.get("criteria_checks") or []
+    source_labels = {
+        "expected": "正向标准", "key_checks": "关键值", "negativecriteria": "负例标准",
+        "negativecriteria": "负例标准", "negative_criteria": "负例标准",
+    }
+    result_labels = {"hit": "命中", "miss": "未命中", "uncertain": "待复核"}
+    result_cls = {"hit": "pass", "miss": "b-fail", "uncertain": "b-wait"}
+    rows = []
+    if checks:
+        rows.append('<div class="criteria-block"><b>表内标准核对</b><table class=detail>')
+        rows.append('<tr><th>来源</th><th>标准</th><th>结果</th><th>依据</th></tr>')
+        for check in checks:
+            if not isinstance(check, dict):
+                continue
+            source = source_labels.get(str(check.get("source", "")).lower(),
+                                       str(check.get("source", "")).lower())
+            result = str(check.get("result", "uncertain")).lower()
+            rows.append('<tr><td>%s</td><td>%s</td><td><span class="badge %s">%s</span></td><td>%s</td></tr>'
+                        % (esc(source), esc(check.get("criterion", "")),
+                           esc(result_cls.get(result, "b-wait")), esc(result_labels.get(result, "待复核")),
+                           esc(check.get("evidence", "")) or "—"))
+        verdict = str(scores.get("table_verdict", "unknown")).lower()
+        verdict_label = {"pass": "通过", "conditional": "条件通过", "fail": "不通过",
+                         "unknown": "未判定"}.get(verdict, "未判定")
+        rows.append('<tr><td colspan=4><b>表内结论：</b>%s</td></tr>' % esc(verdict_label))
+        if scores.get("needs_review"):
+            rows.append('<tr><td colspan=4><b>复核提示：</b>%s</td></tr>'
+                        % esc(scores.get("review_reason", "表内标准与维度评分不一致")))
+        rows.append('</table></div>')
+    rows.append('<table class=detail><colgroup><col style="width:100px"><col style="width:56px"><col style="width:60px"><col><col></colgroup>')
+    rows.append('<tr><th>维度</th><th>满分</th><th>得分</th><th>打分点（得分依据）</th><th>扣分点（失分依据）</th></tr>')
     for key, name, mx, mn in dims:
         v = scores.get(key, 0)
         loss = _loss_of(qid, key, mx, mn, scores, helper)
@@ -406,6 +435,11 @@ def _build_score_base(task, cases, results, profile, css, validated):
                    % (" fail" if total < cond_line else "", esc(qid), cls, esc(label), esc(total), esc(c.get("category", ""))))
         out.append('<div class=row><b>测试问题：</b>%s</div>' % c.get("prompt", ""))
         out.append('<div class=row><b>题面范围：</b>%s</div>' % esc(scores.get("ask", "")))
+        table_verdict = str(scores.get("table_verdict", "unknown")).lower()
+        if table_verdict != "unknown":
+            verdict_label = {"pass": "通过", "conditional": "条件通过", "fail": "不通过"}.get(
+                table_verdict, table_verdict)
+            out.append('<div class=row><b>表内标准：</b>%s（优先于五维参考分）</div>' % esc(verdict_label))
         out.append('<div class=verdict><b>评分理由：</b>%s</div>' % esc(scores.get("why", "")))
         out.append('<div class=tags>%s</div>' % "".join('<span class="badge b-fail">%s</span> ' % esc(x) for x in issues))
         out.append('<details><summary>看实际答案全文</summary><div class=txt>%s</div></details>' % r.get("answer_html", ""))
