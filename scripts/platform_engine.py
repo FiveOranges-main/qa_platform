@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import credential_store
 from curl_credentials import extract_credentials
 from expand_cases import compute_diff, generate, merge_candidates
-from platform_config import load_config, run_dir, skill_asset, skill_script
+from platform_config import load_config, profiles_dir, run_dir, skill_asset, skill_script
 from profile_utils import (
     assert_profile, assert_profile_name, freeze_task_profile, load_profile,
     profile_exists, profile_sha256, validate_profile, write_profile,
@@ -446,6 +446,67 @@ def resume_task(task_id):
     return {"task_id": task_id, "state": "COLLECTING"}
 
 
+def _snapshot_previous_run(rd, task_id, row):
+    """重跑前保存上一轮快照，供“重跑前后变化”使用。"""
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    dest = rd / "history" / stamp
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in ("results.json", "progress.json", "task.json", "report.html",
+                 "baseline_compare.json", "rerun_compare.json"):
+        src = rd / name
+        if src.exists():
+            try:
+                shutil.copy2(src, dest / name)
+            except OSError:
+                pass
+    meta = task_brief(row)
+    _write(dest / "run_meta.json", {
+        "run_at": store.now(), "trigger": "rerun_snapshot", "task_id": task_id,
+        "state": row["state"],
+        "case_count": meta.get("case_count", 0), "judged": meta.get("judged", 0),
+        "passed": meta.get("passed", 0), "elapsed": meta.get("elapsed", 0),
+    })
+    _write(rd / "previous_run.json", {"snapshot": "history/%s" % stamp,
+                                      "run_at": store.now()})
+    histories = sorted([p for p in (rd / "history").iterdir() if p.is_dir()],
+                       key=lambda p: p.name)
+    for old in histories[:-10]:
+        try:
+            shutil.rmtree(old)
+        except OSError:
+            pass
+
+
+def rerun_task(task_id):
+    """从头重跑：保留用例和配置，清空采集/判读/报告产物后重新入队。"""
+    row = store.get_task(task_id)
+    if not row:
+        raise KeyError(task_id)
+    if row.get("deleted_at"):
+        return {"task_id": task_id, "state": row["state"], "message": "回收站任务不能重跑"}
+    stopped = store.terminate_processes(task_id)
+    store.release_lock(task_id)
+    rd = run_dir(task_id)
+    _snapshot_previous_run(rd, task_id, row)
+    runtime_files = ("progress.json", "results.json", "report.html",
+                     "questions_targets.json", "questions_full.json",
+                     "questions_5xx_retry.json", "pending_rejudge.json",
+                     "baseline_compare.json", "rerun_compare.json")
+    for name in runtime_files:
+        try:
+            (rd / name).unlink(missing_ok=True)
+        except OSError:
+            pass
+    payload = row["payload"] or {}
+    payload["rerun_skip_expand"] = True
+    store.save_task(task_id, "CREATED", payload=payload, error="",
+                    retry_after=None, watchdog_retries=0, report_path=None)
+    store.event(task_id, "CREATED", "rerun",
+                "清空采集/判读结果，使用当前用例重跑；终止进程 %s" % stopped)
+    _enqueue(task_id)
+    return {"task_id": task_id, "state": "CREATED", "stopped_pids": stopped}
+
+
 def cancel_task(task_id):
     row = store.get_task(task_id)
     if not row:
@@ -484,6 +545,12 @@ def batch_tasks(ids, action):
                 else:
                     resume_task(task_id)
                     results.append({"task_id": task_id, "ok": True, "action": "resume"})
+            elif action == "rerun":
+                if row.get("deleted_at") or row.get("archived_at"):
+                    results.append({"task_id": task_id, "ok": False, "reason": "回收站或已归档任务不能重跑"})
+                else:
+                    rerun_task(task_id)
+                    results.append({"task_id": task_id, "ok": True, "action": "rerun"})
             elif action == "archive":
                 if state in ACTIVE_STATES or row.get("deleted_at"):
                     results.append({"task_id": task_id, "ok": False, "reason": "运行中或已删除任务不能归档"})
@@ -558,7 +625,7 @@ def _run_task(task_id):
             curl = cfg.get("curl_file")
             if curl and not Path(curl).exists():
                 raise PipelineFail("%s.curl_file 不存在: %s" % (key, curl))
-        if payload.get("mode") == "expand_and_run":
+        if payload.get("mode") == "expand_and_run" and not payload.get("rerun_skip_expand"):
             _state(task_id, "EXPANDING")
             _ensure_active(task_id)
             if not _expand(task_id, rd, payload, profile):
@@ -780,6 +847,72 @@ def _score(task_id, rd, payload, profile):
     _write(rd / "results.json", results)
 
 
+def _build_rerun_compare(rd, task, cases, results):
+    """生成当前轮与上一轮的判定/分数变化，供任务详情和报告展示。"""
+    prev_info = _read(rd / "previous_run.json", {}) or {}
+    snapshot = str(prev_info.get("snapshot") or "")
+    prev_task = task
+    prev_results = {}
+    if snapshot:
+        prev_dir = (rd / snapshot).resolve()
+        try:
+            prev_dir.relative_to(rd.resolve())
+        except ValueError:
+            snapshot = ""
+        else:
+            prev_results = _read(prev_dir / "results.json", {}) or {}
+            prev_task = _read(prev_dir / "task.json", task) or task
+    mode = profile_mode(task)
+    items = []
+    improved = regressed = unchanged = 0
+    for c in cases or []:
+        qid = c.get("qid")
+        cur = results.get(qid, {}) or {}
+        old = prev_results.get(qid, {}) or {}
+        old_value = _verdict_of(old, prev_task) if snapshot and old else "—"
+        cur_value = _verdict_of(cur, task)
+        if mode == "binary":
+            fail_values = ("不通过", "未采集")
+            if old_value == "—":
+                change = "新增"
+            elif old_value in fail_values and cur_value not in fail_values:
+                change = "改善"
+                improved += 1
+            elif old_value not in fail_values and cur_value in fail_values:
+                change = "退化"
+                regressed += 1
+            else:
+                change = "无变化"
+                unchanged += 1
+            delta = ""
+        else:
+            if old_value == "—":
+                change = "新增"
+                delta = ""
+            else:
+                diff = round(float(cur_value) - float(old_value), 1)
+                delta = ("+" if diff > 0 else "") + str(diff)
+                if diff > 0:
+                    change = "提升"
+                    improved += 1
+                elif diff < 0:
+                    change = "下降"
+                    regressed += 1
+                else:
+                    change = "无变化"
+                    unchanged += 1
+        items.append({"qid": qid, "previous": old_value, "current": cur_value,
+                      "delta": delta, "change": change})
+    return {
+        "has_previous": bool(snapshot),
+        "run_at": prev_info.get("run_at") or "",
+        "metric": "分数" if mode == "score" else "判定",
+        "summary": {"improved": improved, "regressed": regressed,
+                    "unchanged": unchanged, "total": len(items)},
+        "items": items,
+    }
+
+
 def _report(task_id, rd, payload):
     _ensure_active(task_id)
     p = _script(str(Path(__file__).with_name("render_report.py")),
@@ -804,6 +937,7 @@ def _report(task_id, rd, payload):
         items.append({"qid": qid, "previous": old, "current": current, "change": change})
         store.save_baseline(task_id, qid, {"value": current})
     _write(rd / "baseline_compare.json", {"items": items})
+    _write(rd / "rerun_compare.json", _build_rerun_compare(rd, task, cases, results))
     # diff 追加到报告：重渲染一次，使新增区块进入 HTML
     _script(str(Path(__file__).with_name("render_report.py")),
             ["--task", rd / "task.json", "--out", rd / "report.html"],
@@ -839,7 +973,6 @@ def view_data(task_id):
     cases = _read(rd / "cases.json", [])
     results = _read(rd / "results.json", {}) or {}
     progress = _read(rd / "progress.json", {}) or {}
-    original_results = _read(rd / "results_原报告判定.json", {}) or {}
     th = {}
     profile = {}
     try:
@@ -866,7 +999,6 @@ def view_data(task_id):
             else:
                 verdict = "待判定" if raw_answer else "未采集"
         ans = r.get("answer_html") or to_html(raw_answer)
-        old_html = (original_results.get(qid) or {}).get("answer_html", "")
         rows.append({
             "qid": qid, "cat": c.get("category", ""), "orig": c.get("orig", ""),
             "prompt": c.get("prompt", ""), "expected": c.get("expected", ""),
@@ -875,7 +1007,6 @@ def view_data(task_id):
             "answer_html": ans,
             "collect_error": p.get("err") or "",
             "anslen": len(re.sub(r"<[^>]+>", "", ans)),
-            "orig_len": len(re.sub(r"<[^>]+>", "", old_html)) if old_html else 0,
             "rejudged": r.get("rejudged", ""),
         })
     return rows
@@ -933,6 +1064,7 @@ def get_task_view(task_id):
         "results": _read(rd / "results.json", {}),
         "events": store.events(task_id),
         "view_data": view_data(task_id),
+        "rerun_compare": _read(rd / "rerun_compare.json", {}),
         "report_url": "/tasks/%s/report" % task_id,
     }
 
@@ -1053,6 +1185,27 @@ def create_profile(payload):
     sha = write_profile(name, profile)
     write_profile_index()
     return {"name": name, "version": profile["version"], "sha256": sha, "created": True}
+
+
+def delete_profile(name):
+    """删除未被任何任务使用的判卷标准版本。"""
+    name = assert_profile_name(name)
+    if not profile_exists(name):
+        raise ValueError("判卷标准不存在: %s" % name)
+    index = write_profile_index()
+    used = next((x.get("used_by", 0) for x in index.get("profiles", [])
+                 if x.get("name") == name), 0)
+    if used:
+        raise ValueError("该判卷标准仍被 %d 个任务使用，不能删除" % used)
+    base = profiles_dir()
+    removed = []
+    for suffix in (".json", ".yaml", ".yml"):
+        p = base / (name + suffix)
+        if p.exists():
+            p.unlink()
+            removed.append(p.name)
+    write_profile_index()
+    return {"name": name, "deleted": True, "removed": removed}
 
 
 def save_profile_version(name, payload):

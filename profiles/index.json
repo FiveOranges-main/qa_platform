@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-08 10:44:48",
+ "updated_at": "2026-12-09 09:29:29",
  "profiles": [
   {
    "name": "customer-faq-v5",
@@ -7,7 +7,7 @@
    "version": "v5",
    "verdict_mode": "score",
    "sha256": "befb41963b41cb934b43aed9e91c576cbc6d395a87f818bc17c42999d1f866bf",
-   "used_by": 11
+   "used_by": 6
   },
   {
    "name": "ontoqa-smoke-binary-v2",
@@ -15,7 +15,7 @@
    "version": "v2",
    "verdict_mode": "binary",
    "sha256": "05ead1f301a231622ba70e9fe85f904d5be184c3be44a5dd775730c514d1962e",
-   "used_by": 2
+   "used_by": 0
   },
   {
    "name": "ontoqa-smoke-binary",
@@ -32,7 +32,7 @@
     "name": "customer-faq-v5",
     "version": "v5",
     "sha256": "befb41963b41cb934b43aed9e91c576cbc6d395a87f818bc17c42999d1f866bf",
-    "used_by": 11
+    "used_by": 6
    }
   ],
   "ontoqa-smoke-binary": [
@@ -40,7 +40,7 @@
     "name": "ontoqa-smoke-binary-v2",
     "version": "v2",
     "sha256": "05ead1f301a231622ba70e9fe85f904d5be184c3be44a5dd775730c514d1962e",
-    "used_by": 2
+    "used_by": 0
    },
    {
     "name": "ontoqa-smoke-binary",

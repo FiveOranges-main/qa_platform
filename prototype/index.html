@@ -137,11 +137,18 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
 .filter-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 .filter-tabs button{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:999px;padding:6px 13px;font-size:12px;cursor:pointer}
 .filter-tabs button.on{background:var(--blue);border-color:var(--blue);color:#fff}
-.task-table th:nth-child(1),.task-table td:nth-child(1){min-width:270px}
-.task-table th:nth-child(2),.task-table td:nth-child(2){width:110px}
-.task-table th:nth-child(3),.task-table td:nth-child(3){width:190px}
-.task-table th:nth-child(4),.task-table td:nth-child(4){width:120px}
-.task-table th:nth-child(5),.task-table td:nth-child(5){width:240px;text-align:right}
+.task-table{table-layout:fixed}
+.task-table:not(.task-manage) th:nth-child(1),.task-table:not(.task-manage) td:nth-child(1){width:30%}
+.task-table:not(.task-manage) th:nth-child(2),.task-table:not(.task-manage) td:nth-child(2){width:11%}
+.task-table:not(.task-manage) th:nth-child(3),.task-table:not(.task-manage) td:nth-child(3){width:21%}
+.task-table:not(.task-manage) th:nth-child(4),.task-table:not(.task-manage) td:nth-child(4){width:12%}
+.task-table:not(.task-manage) th:nth-child(5),.task-table:not(.task-manage) td:nth-child(5){width:26%;text-align:right}
+.task-manage th:nth-child(1),.task-manage td:nth-child(1){width:38px;min-width:38px;padding-left:4px;padding-right:4px}
+.task-manage th:nth-child(2),.task-manage td:nth-child(2){width:28%}
+.task-manage th:nth-child(3),.task-manage td:nth-child(3){width:10%}
+.task-manage th:nth-child(4),.task-manage td:nth-child(4){width:20%}
+.task-manage th:nth-child(5),.task-manage td:nth-child(5){width:11%}
+.task-manage th:nth-child(6),.task-manage td:nth-child(6){width:calc(31% - 38px);text-align:right}
 .task-title{font-weight:600;font-size:13px;margin-bottom:3px}
 .task-meta{font-size:11px;color:var(--muted);display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .task-meta .sep{color:#cbd2dc}
@@ -150,11 +157,11 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
 .mini-bar{height:5px;border-radius:3px;background:var(--line2);flex:1;overflow:hidden}
 .mini-bar i{display:block;height:100%;background:var(--blue);border-radius:3px}
 .result-line{font-size:13px;font-weight:600}.result-line span{display:block;font-size:11px;color:var(--muted);font-weight:400}
-.action-cell{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
-.action-cell .btn{padding:5px 10px;font-size:11.5px;white-space:nowrap}
+.action-cell{display:flex;gap:7px;justify-content:flex-end;align-items:center;flex-wrap:nowrap;white-space:nowrap}
+.action-cell .btn{padding:5px 10px;font-size:11.5px;white-space:nowrap;line-height:1.3}
 .task-cards{display:none}
-.task-check{width:34px;text-align:center}
-.task-check input{width:auto}
+.task-check{width:38px;min-width:38px;text-align:center;padding-left:4px;padding-right:4px}
+.task-check input{width:auto;margin:0}
 .batch-bar{display:none;align-items:center;gap:8px;flex-wrap:wrap;background:var(--blue-bg);border:1px solid #cfe0ff;border-radius:9px;padding:9px 12px;margin-bottom:12px;font-size:12px}
 .batch-bar.on{display:flex}
 .batch-bar b{font-size:12.5px}
@@ -200,10 +207,15 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
 /* 重设计：状态指引 */
 .next-action{border-left:4px solid var(--amber);background:var(--amber-bg);border-radius:8px;padding:10px 14px;margin:10px 0;font-size:12.5px;line-height:1.7}
 .next-action b{margin-right:8px}
+.change-summary{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 10px}
+.change-summary span{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12px;background:var(--panel2)}
+.change-summary b{font-size:14px;margin-right:5px}
+.change-summary .good b{color:var(--green)}.change-summary .bad b{color:var(--red)}
 
 @media(max-width:1100px){
   .main{padding:22px}
-  .task-table th:nth-child(5),.task-table td:nth-child(5){width:170px}
+  .task-table:not(.task-manage) th:nth-child(5),.task-table:not(.task-manage) td:nth-child(5){width:26%}
+  .task-manage th:nth-child(6),.task-manage td:nth-child(6){width:calc(31% - 38px)}
   .action-cell .btn{padding:4px 8px;font-size:11px}
 }
 @media(max-width:820px){
@@ -237,7 +249,6 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
   <div class="sp"></div>
   <div class="top-actions">
     <button class="icon-btn" type="button" onclick="openTokenModal()">访问令牌</button>
-    <button class="btn" type="button" onclick="go('new')">＋ 新建任务</button>
     <div class="avatar" title="账号与设置" onclick="openTokenModal()">QA</div>
   </div>
 </div>
@@ -258,7 +269,7 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
 <main class="main">
 
 <section class="view on" id="v-dash">
-  <h1>总览</h1><p class="sub">查看当前工作态势、最近任务和模型状态 <span class="hint" id="modelHint">模型状态检查中…</span></p>
+  <h1>总览</h1><p class="sub">查看当前工作态势、最近任务和快速入口</p>
   <div class="kpi-strip" id="dashKpis">
     <div class="kpi"><div><b>—</b><span>累计任务</span></div><small>全部状态合计</small></div>
     <div class="kpi"><div><b>—</b><span>运行中</span></div><small>排队 / 采集 / 判定 / 报告</small></div>
@@ -271,6 +282,15 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
       <tr><td colspan="5" class="muted">加载中…</td></tr>
     </tbody></table></div>
     <div class="task-cards" id="dashCards"><div class="muted">加载中…</div></div>
+  </div>
+  <div class="card">
+    <h3>快速开始</h3>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <button class="btn" onclick="go('new')">＋ 新建任务</button>
+      <button class="btn ghost" onclick="go('report')">查看报告</button>
+      <button class="btn ghost" onclick="go('profile')">管理判卷标准</button>
+      <span class="hint" id="modelHint">模型状态检查中…</span>
+    </div>
   </div>
 </section>
 
@@ -302,6 +322,7 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
       <b id="batchCount">已选择 0 个任务</b>
       <button class="btn ghost" data-action="cancel" onclick="batchAction('cancel')">取消任务</button>
       <button class="btn ghost" data-action="resume" onclick="batchAction('resume')">继续运行</button>
+      <button class="btn ghost" data-action="rerun" onclick="batchAction('rerun')">重跑</button>
       <button class="btn ghost" data-action="archive" onclick="batchAction('archive')">归档</button>
       <button class="btn ghost" data-action="delete" onclick="batchAction('delete')">删除</button>
       <button class="btn ghost" data-action="restore" onclick="batchAction('restore')">恢复</button>
@@ -309,7 +330,7 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
       <button class="btn ghost" onclick="clearSelection()">清空选择</button>
     </div>
     <div class="task-table-wrap">
-      <table class="task-table"><thead><tr><th class="task-check"><input type="checkbox" id="taskSelectAll" onchange="toggleSelectAll(this.checked)"></th><th>任务</th><th>状态</th><th>进度</th><th>结果</th><th>操作</th></tr></thead><tbody id="taskCenterRows"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody></table>
+      <table class="task-table task-manage"><thead><tr><th class="task-check"><input type="checkbox" id="taskSelectAll" onchange="toggleSelectAll(this.checked)"></th><th>任务</th><th>状态</th><th>进度</th><th>结果</th><th>操作</th></tr></thead><tbody id="taskCenterRows"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody></table>
     </div>
     <div class="task-cards" id="taskCenterCards"><div class="muted">加载中…</div></div>
   </div>
@@ -324,6 +345,10 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
       <span id="tdTaskActions"></span>
     </div>
     <div class="status-banner" id="tdTaskBanner">当前状态加载中…</div>
+    <div class="card" id="rerunCompareCard">
+      <h3>本次重跑变化</h3>
+      <div id="rerunCompareBody" class="muted">加载中…</div>
+    </div>
     <div class="card" id="curlFixCard" style="display:none">
       <h3>补填被测 cURL</h3>
       <p class="hint">从浏览器复制“发消息”的请求（cURL），粘贴后保存并续跑。登录信息会保留在本机，服务重启后自动恢复，不需要每次重填。</p>
@@ -361,14 +386,9 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
 </section>
 
 <section class="view" id="v-report">
-  <div class="page-head"><div><h1>报告中心</h1><p class="sub">已完成任务的判定结果、答案对比与归档下载</p></div><div class="sp"></div><button class="btn ghost" onclick="go('tasks')">返回任务中心</button></div>
+  <div class="page-head"><div><h1>报告中心</h1><p class="sub">已完成任务的判定结果与归档下载</p></div><div class="sp"></div><button class="btn ghost" onclick="go('tasks')">返回任务中心</button></div>
   <div class="card" id="reportList">
     <div class="muted">加载中…</div>
-  </div>
-  <div class="card" id="diffCard" style="display:none">
-    <h3>答案变化对比</h3>
-    <table><thead><tr><th>题号</th><th>历史答案字数</th><th>本次答案字数</th><th>变化</th></tr></thead><tbody id="diffRows"></tbody></table>
-    <p class="hint" style="margin-top:12px">判定只针对本轮答案，旧结论不会自动沿用。</p>
   </div>
 </section>
 
@@ -401,6 +421,7 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
     <div class="note" id="pmNote">保存后会生成一个新版本，已有任务的结果不会改变。</div>
     <div style="display:flex;gap:10px;align-items:center">
       <button class="btn" id="pmSaveBtn" onclick="saveProf()">保存为新版本</button>
+      <button class="btn ghost" id="pmDeleteBtn" onclick="deleteProf()">删除此标准</button>
       <button class="btn ghost" onclick="closeProf()">取消</button>
       <span class="hint" id="pmMsg"></span>
     </div>
@@ -568,11 +589,6 @@ function renderRows(data){
       <div class="hint">当前状态：${esc(d.verdict)} · 采集耗时 ${d.elapsed}s · 答案 ${d.anslen} 字</div>
     </td></tr>`;
   }).join('');
-  document.getElementById('diffRows').innerHTML=DATA.map(d=>{
-    const o=d.orig_len||0,delta=d.anslen-o;
-    const c=delta>=0?'up':'dn';
-    return `<tr><td class="mono">${esc(d.qid)}</td><td class="mono">${o}</td><td class="mono">${d.anslen}</td><td class="diff ${c}">${delta>=0?'+':''}${delta}</td></tr>`;
-  }).join('');
 }
 renderRows(DATA);
 function tog(i){const e=document.getElementById('ex'+i);e.style.display=e.style.display==='none'?'table-row':'none'}
@@ -699,6 +715,7 @@ function syncProfMode(){
     ? '将创建一套新的判卷标准；名称不能和现有标准重复。'
     : '保存后会生成一个新版本，当前已有任务的结果不会改变。';
   document.getElementById('pmSaveBtn').textContent=isNewProf()?'创建判卷标准':'保存为新版本';
+  const del=document.getElementById('pmDeleteBtn');if(del)del.style.display=isNewProf()?'none':'inline-flex';
 }
 function openNewProf(){
   curKey='__new__';
@@ -732,11 +749,25 @@ function openProf(k){
   document.getElementById('pmConditional').value=condM?condM[1]:70;
   document.getElementById('pmDims').innerHTML=dimRows(p.dims||[]);
   renderVer();syncProfMode();
-  document.getElementById('pmMsg').textContent='';
+  const del=document.getElementById('pmDeleteBtn');if(del)del.disabled=Boolean(p.used_by);
+  document.getElementById('pmMsg').textContent=p.used_by?('该标准被 '+p.used_by+' 个任务使用，不能删除'):'';
   document.getElementById('profMask').classList.add('on');
 }
 function editProf(k){openProf(k)}
 function closeProf(){document.getElementById('profMask').classList.remove('on')}
+async function deleteProf(k){
+  const name=k||curKey;
+  const p=PROF[name]||{};
+  if(p.used_by){toast('该标准仍被任务使用，不能删除','err');return}
+  if(!confirm('确定删除判卷标准 '+name+' 吗？删除后不可恢复。'))return;
+  const msg=document.getElementById('pmMsg');
+  try{
+    const r=await api('/api/profiles/delete',{method:'POST',body:JSON.stringify({name:name})});
+    toast('已删除判卷标准 '+r.name);
+    closeProf();
+    await boot();
+  }catch(e){if(msg)msg.textContent='删除失败：'+e.message;toast('删除失败：'+e.message,'err')}
+}
 function nextVer(v){const m=String(v).match(/v(\d+)/);return 'v'+((m?+m[1]:0)+1)}
 function renderVer(){
   const p=PROF[curKey];const hist=p.history||[];
@@ -797,7 +828,7 @@ function statusBanner(t,detail){
   const s=t.state||'',err=detail.error||t.error||'';
   if(s==='DONE')return {cls:'good',text:'报告已生成，可查看或下载。',next:'打开报告中心查看结果，或直接在任务列表下载。'};
   if(s==='WAIT_CONFIRM')return {cls:'warn',text:'流程停在人工确认闸门。',next:'先点击「审核」核对拓展用例，再点击「确认」继续。'};
-  if(s==='COLLECTING'||s==='SCORING'||s==='REPORTING')return {cls:'',text:'任务正在执行，页面每 3 秒自动刷新。',next:'可展开下方题目查看已采集回答；无需操作。'};
+  if(s==='COLLECTING'||s==='SCORING'||s==='REPORTING')return {cls:'',text:'任务正在执行，页面每 15 秒自动刷新。',next:'可展开下方题目查看已采集回答；无需操作。'};
   if(s==='CANCELLED')return {cls:'bad',text:'任务已取消，不会继续执行。',next:'如需重新测试，点击「重新运行」。'};
   if(s==='PAUSED'||s==='FAILED'){
     if(/Cookie|登录态/i.test(err))return {cls:'bad',text:'缺少登录信息。',next:'在下方“补填被测 cURL”中重新粘贴请求，保存后继续运行。'};
@@ -817,14 +848,17 @@ function taskActions(t){
   }else if(t.state==='DONE'){
     btns.push(`<a class="btn" href="${reportUrl(t.task_id)}" target="_blank" onclick="event.stopPropagation()">查看报告</a>`);
     btns.push(`<a class="btn ghost" href="${reportUrl(t.task_id,true)}" download onclick="event.stopPropagation()">下载</a>`);
+    btns.push(`<button class="btn ghost" onclick="event.stopPropagation();rerunTask('${id}',this)">重跑</button>`);
   }else if(['PAUSED','FAILED'].includes(t.state)){
     btns.push(detail);
     btns.push(`<button class="btn" onclick="event.stopPropagation();resumeTask('${id}',this)">继续运行</button>`);
+    btns.push(`<button class="btn ghost" onclick="event.stopPropagation();rerunTask('${id}',this)">重跑</button>`);
   }else if(t.state==='CANCELLED'){
-    btns.push(`<button class="btn ghost" onclick="event.stopPropagation();resumeTask('${id}',this)">重新运行</button>`);
+    btns.push(`<button class="btn" onclick="event.stopPropagation();rerunTask('${id}',this)">重跑</button>`);
   }else{
     btns.push(detail);
     btns.push(`<button class="btn ghost" onclick="event.stopPropagation();cancelTask('${id}',this)">暂停</button>`);
+    btns.push(`<button class="btn ghost" onclick="event.stopPropagation();rerunTask('${id}',this)">重跑</button>`);
   }
   return btns.join('');
 }
@@ -872,6 +906,16 @@ async function confirmTask(id,btn){
 async function resumeTask(id,btn){
   const done=setBusy(btn,'提交中…');toast('正在续跑 '+id+' …');
   try{const r=await api('/api/tasks/'+encodeURIComponent(id)+'/resume',{method:'POST',body:'{}'});toast('已续跑 · '+stateLabel(r.state));await boot()}catch(e){toast('续跑失败：'+e.message,'err')}finally{done()}
+}
+async function rerunTask(id,btn){
+  if(!confirm('重跑会清空当前采集结果、判读结果和报告，然后按当前用例从头执行。\n确定重跑吗？'))return;
+  const done=setBusy(btn,'提交中…');toast('正在重跑 '+id+' …');
+  try{
+    const r=await api('/api/tasks/'+encodeURIComponent(id)+'/rerun',{method:'POST',body:'{}'});
+    toast('已重跑 · '+stateLabel(r.state));
+    if(CURRENT_TASK_ID===id)closeTaskDetail();
+    await boot();
+  }catch(e){toast('重跑失败：'+e.message,'err')}finally{done()}
 }
 async function cancelTask(id,btn){
   if(!confirm('确定取消任务 '+id+' 吗？'))return;
@@ -975,6 +1019,19 @@ async function submitReview(){
   }catch(e){document.getElementById('reviewMsg').textContent='提交失败：'+e.message}
 }
 function setText(id,value){const e=document.getElementById(id);if(e)e.textContent=value||'—'}
+function renderRerunCompare(cmp){
+  const el=document.getElementById('rerunCompareBody');if(!el)return;
+  cmp=cmp||{};
+  if(!cmp.has_previous){
+    el.innerHTML='<div class="muted">首次运行，暂无可对比的历史轮次。本轮结果会作为下次重跑的对比基线。</div>';
+    return;
+  }
+  const s=cmp.summary||{},changed=(cmp.items||[]).filter(x=>x.change!=='无变化');
+  const metric=esc(cmp.metric||'判定');
+  el.innerHTML='<div class="hint">对比对象：上一次运行结果（'+esc(cmp.run_at||'时间未知')+'）· 用于确认重跑是否解决失败题或引入新问题。指标：'+metric+'</div>'
+    +'<div class="change-summary"><span class="good"><b>'+esc(s.improved||0)+'</b>改善</span><span class="bad"><b>'+esc(s.regressed||0)+'</b>退化</span><span><b>'+esc(s.unchanged||0)+'</b>无变化</span><span><b>'+esc(s.total||0)+'</b>总题数</span></div>'
+    +(changed.length?`<table><thead><tr><th>题号</th><th>上轮${metric}</th><th>本轮${metric}</th><th>变化</th><th>结论</th></tr></thead><tbody>${changed.map(x=>`<tr><td class="mono">${esc(x.qid)}</td><td>${esc(x.previous)}</td><td>${esc(x.current)}</td><td>${esc(x.delta||'—')}</td><td><span class="badge ${x.change==='改善'||x.change==='提升'?'b-pass':'b-fail'}">${esc(x.change)}</span></td></tr>`).join('')}</tbody></table>`:'<div class="muted">本轮与上一轮判定结果无变化。</div>');
+}
 function renderTaskDetail(d){
   const t=d.task||{};const detail=d.detail||{};
   setText('tdTaskTitle',t.title||t.task_id);
@@ -991,6 +1048,7 @@ function renderTaskDetail(d){
     banner.innerHTML='<b>当前状态：</b>'+esc(stateLabel(t.state))+'<br><b>原因：</b>'+esc(info.text)
       +'<div class="next-action"><b>下一步：</b>'+esc(info.next||'')+'</div>';
   }
+  renderRerunCompare(d.rerun_compare);
   const fix=document.getElementById('curlFixCard');
   if(fix)fix.style.display=(['PAUSED','FAILED'].includes(t.state)&&/Cookie|登录态/i.test(detail.error||t.error||''))?'block':'none';
   const settingsCard=document.getElementById('taskSettingsCard');
@@ -1027,14 +1085,12 @@ function closeTaskDetail(){
 }
 function renderReports(tasks){
   const el=document.getElementById('reportList');if(!el)return;
-  const done=tasks.filter(t=>t.state==='DONE');
+  const done=(tasks||[]).filter(t=>!t.deleted_at&&!t.archived_at&&t.state==='DONE');
   el.innerHTML=done.map(t=>`<div class="rpt"><div class="ic">▤</div>
     <div class="info"><b>${esc(t.title)}</b><div>判卷标准：${esc(t.profile)} · 通过 ${t.passed}/${t.case_count}</div></div>
     <div class="acts"><a class="btn ghost" href="${reportUrl(t.task_id)}" target="_blank">打开报告</a>
     <a class="btn" href="${reportUrl(t.task_id,true)}" download>下载报告</a></div></div>`).join('');
   if(!done.length)el.innerHTML='<div class="muted">暂无已完成报告。任务跑完后会自动出现在这里。</div>';
-  const diff=document.getElementById('diffCard');
-  if(diff)diff.style.display=done.length?'block':'none';
 }
 function toggleTaskSelection(id,checked){
   if(checked)SELECTED_TASKS.add(id);else SELECTED_TASKS.delete(id);
@@ -1055,6 +1111,7 @@ function updateBatchBar(){
   const can={
     cancel:selected.some(t=>taskStatusGroup(t.state)==='running'&&!t.deleted_at),
     resume:selected.some(t=>['PAUSED','FAILED','CANCELLED'].includes(t.state)&&!t.deleted_at),
+    rerun:selected.some(t=>!t.deleted_at&&!t.archived_at),
     archive:selected.some(t=>!t.deleted_at&&!t.archived_at&&taskStatusGroup(t.state)!=='running'),
     delete:selected.some(t=>!t.deleted_at),
     restore:selected.some(t=>t.deleted_at),
@@ -1073,18 +1130,19 @@ function taskDeleteAction(t){
 async function batchAction(action,ids){
   const target=(ids&&ids.length?ids:[...SELECTED_TASKS]).filter(Boolean);
   if(!target.length){toast('请先选择任务','err');return}
-  const labels={cancel:'取消',resume:'继续运行',archive:'归档',unarchive:'取消归档',delete:'删除',restore:'恢复',purge:'彻底删除'};
+  const labels={cancel:'取消',resume:'继续运行',rerun:'重跑',archive:'归档',unarchive:'取消归档',delete:'删除',restore:'恢复',purge:'彻底删除'};
   const selected=LAST_TASKS.filter(t=>target.includes(t.task_id));
   const active=selected.filter(t=>taskStatusGroup(t.state)==='running').length;
   let msg='确定要'+labels[action]+' '+target.length+' 个任务吗？';
   if(action==='delete'&&active)msg+='\n其中 '+active+' 个运行中任务会被跳过，需先取消。';
+  if(action==='rerun')msg='重跑会清空当前采集结果、判读结果和报告，然后按当前用例从头执行。\n确定重跑 '+target.length+' 个任务吗？';
   if(action==='purge')msg='此操作不可恢复，包括报告和采集结果。\n确定彻底删除 '+target.length+' 个任务吗？';
-  if(['cancel','archive','delete','purge'].includes(action)&&!confirm(msg))return;
+  if(['cancel','rerun','archive','delete','purge'].includes(action)&&!confirm(msg))return;
   try{
     const r=await api('/api/tasks/batch',{method:'POST',body:JSON.stringify({ids:target,action:action})});
     toast(labels[action]+'完成：成功 '+r.succeeded+' 个，跳过 '+r.failed+' 个');
     if(!ids)clearSelection();
-    if(['delete','purge'].includes(action)&&target.includes(CURRENT_TASK_ID)){closeTaskDetail();CURRENT_TASK_ID=''}
+    if(['delete','purge','rerun'].includes(action)&&target.includes(CURRENT_TASK_ID)){closeTaskDetail();CURRENT_TASK_ID=''}
     await boot();
   }catch(e){toast(labels[action]+'失败：'+e.message,'err')}
 }
@@ -1136,7 +1194,7 @@ function taskMetaHtml(t){
 }
 function renderAttention(tasks){
   const el=document.getElementById('attentionStrip');if(!el)return;
-  const list=(tasks||[]).filter(t=>taskStatusGroup(t.state)==='attention').slice(0,3);
+  const list=(tasks||[]).filter(t=>!t.deleted_at&&!t.archived_at&&taskStatusGroup(t.state)==='attention').slice(0,3);
   el.classList.toggle('on',list.length>0);
   el.innerHTML=list.map(t=>{
     const info=statusBanner(t,{error:t.error||''});
@@ -1158,13 +1216,14 @@ function renderTaskCenter(tasks){
     nf.innerHTML='<option value="">全部判卷标准</option>'+[...new Set(LAST_TASKS.map(t=>t.profile).filter(Boolean))].map(p=>'<option value="'+esc(p)+'">'+esc(p)+'</option>').join('');
     if([...nf.options].some(o=>o.value===cur))nf.value=cur;
   }
-  const done=LAST_TASKS.filter(t=>t.state==='DONE');
-  const running=LAST_TASKS.filter(t=>taskStatusGroup(t.state)==='running');
-  const attention=LAST_TASKS.filter(t=>taskStatusGroup(t.state)==='attention');
+  const activeTasks=LAST_TASKS.filter(t=>!t.deleted_at&&!t.archived_at);
+  const done=activeTasks.filter(t=>t.state==='DONE');
+  const running=activeTasks.filter(t=>taskStatusGroup(t.state)==='running');
+  const attention=activeTasks.filter(t=>taskStatusGroup(t.state)==='attention');
   const pass=done.length?Math.round(done.reduce((n,t)=>n+(Number(t.passed||0)/Math.max(Number(t.judged||1),1)),0)/done.length*100):0;
   const kpis=document.querySelectorAll('#taskKpis .kpi b');
   if(kpis.length>=5){
-    kpis[0].textContent=LAST_TASKS.length;kpis[1].textContent=running.length;
+    kpis[0].textContent=activeTasks.length;kpis[1].textContent=running.length;
     kpis[2].textContent=done.length;kpis[3].textContent=attention.length;
     kpis[4].textContent=done.length?pass+'%':'—';
   }
@@ -1189,12 +1248,14 @@ function renderProfileCards(list){
   el.innerHTML=list.map(p=>{
     const mode=p.verdict_mode||'score';
     PROF[p.name]={name:p.name,version:p.version||'',scene:p.scene||'',principle:p.principle||'',mode:mode,
+      used_by:p.used_by||0,
       dims:mode==='binary'?defaultDims('binary'):(p.dimensions||[]).map(d=>[d.key,d.name,String(d.max)+(d.min!==undefined?'~'+d.min:'')]),
       threshold:Object.entries(p.thresholds||{}).map(([k,v])=>k+': '+v).join(' · '),
       history:(p.history||[]).map(h=>[h.version,h.used_by?('被 '+h.used_by+' 个任务使用'):'',String(h.sha256||'').slice(0,12)])};
     const hist=(p.history||[]).slice(0,4).map(h=>`<span class="v" title="${esc(h.sha256||'')}">版本 ${esc(h.version)}（${h.used_by||0} 次使用）</span>`).join('');
     return `<div class="prof"><div class="nm">${esc(p.name)} <span class="badge ${mode==='binary'?'b-info':'b-purple'}">${esc(modeLabel(mode))}</span>
-      <span style="flex:1"></span><button class="btn ghost" style="padding:5px 11px;font-size:11.5px" onclick="editProf('${esc(p.name)}')">编辑</button></div>
+      <span style="flex:1"></span><button class="btn ghost" style="padding:5px 11px;font-size:11.5px" onclick="editProf('${esc(p.name)}')">编辑</button>
+      <button class="btn ghost" style="padding:5px 11px;font-size:11.5px" ${p.used_by?'disabled title="已被任务使用，不能删除"':''} onclick="deleteProf('${esc(p.name)}')">删除</button></div>
       <div class="desc">${esc(p.scene)}</div><div class="hint">第 ${esc(p.version)} 版 · 已有 ${p.used_by||0} 个任务使用</div>
       <div class="ver" style="margin:8px 0 0">${hist||'<span class="hint">暂无历史版本</span>'}</div></div>`;
   }).join('')||'<div class="muted">暂无判卷标准，点击右上角新增</div>';
@@ -1298,7 +1359,7 @@ async function refreshLive(){
     }
   }catch(e){}finally{REFRESHING=false}
 }
-function startLiveRefresh(){if(REFRESH_TIMER)clearInterval(REFRESH_TIMER);REFRESH_TIMER=setInterval(refreshLive,3000)}
+function startLiveRefresh(){if(REFRESH_TIMER)clearInterval(REFRESH_TIMER);REFRESH_TIMER=setInterval(refreshLive,15000)}
 async function boot(){
   try{
     const tokenInput=document.getElementById('apiToken');

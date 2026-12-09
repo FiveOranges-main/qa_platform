@@ -484,11 +484,40 @@ def _append_extras(out, run_dir, task, cases, results):
             rows = [[item.get(f, "") for f in fields] for item in diff.get(key, [])]
             out.append(_table_block("%s（%d）" % (title, len(rows)), fields, rows))
 
+    def _inline_table(headers, rows):
+        return ('<table><thead><tr>%s</tr></thead><tbody>%s</tbody></table>'
+                % ("".join("<th>%s</th>" % esc(h) for h in headers),
+                   "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % esc(cell) for cell in row)
+                           for row in rows)))
+
+    rerun = _read_json(Path(run_dir) / "rerun_compare.json", None)
+    if rerun:
+        summary = rerun.get("summary") or {}
+        has_prev = bool(rerun.get("has_previous"))
+        intro = ("对比对象：上一次运行结果（%s）。用于确认重跑是否解决失败题或引入新问题。"
+                 % esc(rerun.get("run_at") or "时间未知") if has_prev else
+                 "首次运行，暂无可对比的历史轮次。本轮结果会作为下次重跑的对比基线。")
+        html = '<div class=card><h3>重跑前后变化</h3><p class=muted>%s</p>' % intro
+        if has_prev:
+            html += ('<p><b>改善 %s</b> · <b>退化 %s</b> · <b>无变化 %s</b> · 共 %s 题</p>'
+                     % (esc(summary.get("improved", 0)), esc(summary.get("regressed", 0)),
+                        esc(summary.get("unchanged", 0)), esc(summary.get("total", 0))))
+            rows = [[x.get("qid", ""), x.get("previous", ""), x.get("current", ""),
+                     x.get("delta", ""), x.get("change", "")]
+                    for x in rerun.get("items", [])]
+            metric = str(rerun.get("metric") or "")
+            html += _inline_table(["题号", "上轮" + metric, "本轮" + metric, "变化值", "结论"], rows)
+        html += '</div>'
+        out.append(html)
+
     baseline = _read_json(Path(run_dir) / "baseline_compare.json", None)
     if baseline and isinstance(baseline.get("items"), list):
-        out.append(_table_block("跨轮次回归基线", ["qid", "上轮", "本轮", "结论"],
-                                [[x.get("qid", ""), x.get("previous", ""), x.get("current", ""), x.get("change", "")]
-                                 for x in baseline["items"]]))
+        rows = [[x.get("qid", ""), x.get("previous", ""), x.get("current", ""), x.get("change", "")]
+                for x in baseline["items"]]
+        out.append('<div class=card><h3>同标准历史基线（参考）</h3><p class=muted>'
+                   '该模块对比相同判卷标准、相同助手下不同任务的判定结果；'
+                   '不表示当前任务重跑前后的变化。</p>'
+                   + _inline_table(["题号", "上轮", "本轮", "结论"], rows) + '</div>')
 
     events_path = Path(run_dir) / "events.jsonl"
     report_cfg = task.get("report") or {}

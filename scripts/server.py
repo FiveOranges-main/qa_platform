@@ -204,7 +204,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(ids, list):
                     return self._json(400, {"error": "ids 必须是数组"})
                 action = str(body.get("action") or "").strip()
-                if action not in ("cancel", "resume", "archive", "unarchive", "delete", "restore", "purge"):
+                if action not in ("cancel", "resume", "rerun", "archive", "unarchive", "delete", "restore", "purge"):
                     return self._json(400, {"error": "不支持的批量操作"})
                 return self._json(200, engine.batch_tasks(ids, action))
             if path in ("/api/tasks", "/tasks"):
@@ -212,6 +212,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(201 if not result.get("existing") else 200, result)
             if path in ("/api/profiles/create", "/profiles/create"):
                 return self._json(201, engine.create_profile(body))
+            if path in ("/api/profiles/delete", "/profiles/delete"):
+                name = str(body.get("name") or "").strip()
+                if not name:
+                    return self._json(400, {"error": "缺少判卷标准名称"})
+                try:
+                    return self._json(200, engine.delete_profile(name))
+                except ValueError as e:
+                    return self._json(400, {"error": str(e)})
             if path in ("/api/profiles", "/profiles"):
                 return self._json(200, engine.save_profile_version(body.get("name", ""), body))
             if path.startswith("/api/tasks/"):
@@ -226,6 +234,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, engine.confirm_task(task_id, body))
                 if action == "resume":
                     return self._json(200, engine.resume_task(task_id))
+                if action == "rerun":
+                    return self._json(200, engine.rerun_task(task_id))
                 if action == "cancel":
                     return self._json(200, engine.cancel_task(task_id))
                 if action == "rejudge":

@@ -315,9 +315,10 @@ Excel 中若含评判标准列，平台会优先按表内标准判卷；五个�
 | GET | `/tasks` | 任务列表 |
 | GET | `/api/tasks/<id>` | 任务详情 |
 | POST | `/api/tasks` | 创建任务；支持 `request_id` 幂等，重复提交返回原任务 |
-| POST | `/api/tasks/batch` | 批量操作任务：cancel/resume/archive/unarchive/delete/restore/purge |
+| POST | `/api/tasks/batch` | 批量操作任务：cancel/resume/rerun/archive/unarchive/delete/restore/purge |
 | POST | `/api/tasks/<id>/confirm` | 确认过滤字段 / 提交审核 |
-| POST | `/api/tasks/<id>/resume` | 续跑 |
+| POST | `/api/tasks/<id>/resume` | 续跑（只补未完成题） |
+| POST | `/api/tasks/<id>/rerun` | 重跑（清空采集/判读/报告结果，按当前用例从头执行） |
 | POST | `/api/tasks/<id>/cancel` | 取消 |
 | GET | `/api/tasks/<id>/view-data` | 前端用例视图数据 |
 | GET | `/api/tasks/<id>/events` | 事件存证 |
@@ -325,6 +326,7 @@ Excel 中若含评判标准列，平台会优先按表内标准判卷；五个�
 | GET | `/tasks/<id>/report` | 打开 HTML 报告 |
 | GET | `/api/profiles` | profile 列表与版本历史 |
 | POST | `/api/profiles/create` | 从零新增 profile |
+| POST | `/api/profiles/delete` | 删除未被任务使用的判卷标准 |
 | POST | `/api/profiles` | 保存 profile 新版本 |
 
 启用 `QA_API_TOKEN` 后，除 `/api/health` 和静态页面外，所有接口和报告都需要携带：
