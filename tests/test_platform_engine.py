@@ -1,0 +1,121 @@
+# -*- coding: utf-8 -*-
+"""任务状态机、幂等创建、批量操作与重跑变化最小回归测试。"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+import platform_engine as engine
+import platform_store as store
+from platform_config import run_dir
+from profile_utils import profile_sha256
+
+PROFILE_NAME = "selftest-binary"
+CURL = r'''curl 'https://chat.example.com/api/v1/workspace/sessions/s1/messages' \
+  -H 'content-type: application/json' \
+  -b 'session=FAKE_COOKIE' \
+  --data-raw '{"prompt":"问题","assistantRef":"cs-faq"}' \
+  --compressed'''
+
+
+def _ensure_profile():
+    if not (engine.profiles_dir() / (PROFILE_NAME + ".json")).exists():
+        engine.create_profile({
+            "name": PROFILE_NAME,
+            "version": "v1",
+            "verdict_mode": "binary",
+            "principle": "按预期要点判定通过或不通过",
+            "verdicts": [
+                {"key": "pass", "label": "通过"},
+                {"key": "fail", "label": "不通过"},
+                {"key": "not_collected", "label": "未采集"},
+            ],
+            "report": {"group_by": "category", "show": ["qid", "prompt", "verdict"]},
+        })
+
+
+def _create_payload(title: str, request_id: str) -> dict:
+    return {
+        "title": title,
+        "request_id": request_id,
+        "profile": PROFILE_NAME,
+        "mode": "run_only",
+        "target": {"curl_text": CURL, "cookie_env": "QA_COOKIE"},
+        "cases": {"format": "json", "inline": [
+            {"qid": "Q1", "prompt": "问题一", "expected": "要点一"},
+        ]},
+    }
+
+
+def test_create_task_request_id_is_idempotent_and_title_unique():
+    _ensure_profile()
+    a = engine.create_task(_create_payload("幂等任务", "req-idempotent"))
+    b = engine.create_task(_create_payload("另一个标题", "req-idempotent"))
+    c = engine.create_task(_create_payload("幂等任务", "req-another"))
+
+    assert b["existing"] is True
+    assert b["task_id"] == a["task_id"]
+    assert " · " in store.get_task(c["task_id"])["payload"]["title"]
+    assert store.get_task(a["task_id"])["request_id"] == "req-idempotent"
+    for task_id in (a["task_id"], c["task_id"]):
+        store.update_task_fields(task_id, {"deleted_at": store.now()})
+        engine.batch_tasks([task_id], "purge")
+
+
+def test_batch_delete_restore_and_purge():
+    task_id = "batch-selftest"
+    store.purge_task(task_id)
+    store.save_task(task_id, "DONE", title="批量测试", payload={"profile": PROFILE_NAME})
+
+    assert engine.batch_tasks([task_id], "delete")["succeeded"] == 1
+    assert store.get_task(task_id)["deleted_at"]
+    assert engine.batch_tasks([task_id], "restore")["succeeded"] == 1
+    assert not store.get_task(task_id)["deleted_at"]
+    assert engine.batch_tasks([task_id], "delete")["succeeded"] == 1
+    assert engine.batch_tasks([task_id], "purge")["succeeded"] == 1
+    assert store.get_task(task_id) is None
+
+
+def test_rerun_snapshots_previous_results_and_resets_state():
+    task_id = "rerun-selftest"
+    store.purge_task(task_id)
+    rd = run_dir(task_id)
+    rd.mkdir(parents=True, exist_ok=True)
+    engine._write(rd / "task.json", {"profile": PROFILE_NAME, "profile_sha256": profile_sha256(PROFILE_NAME), "verdict_mode": "binary"})
+    engine._write(rd / "results.json", {"Q1": {"verdict": "不通过"}, "Q2": {"verdict": "通过"}})
+    engine._write(rd / "progress.json", {})
+    (rd / "report.html").write_text("old report", encoding="utf-8")
+    store.save_task(task_id, "DONE", profile=PROFILE_NAME, title="重跑测试",
+                    payload={"profile": PROFILE_NAME, "mode": "run_only"})
+
+    result = engine.rerun_task(task_id)
+    assert result["state"] == "CREATED"
+    assert (rd / "previous_run.json").exists()
+    assert not (rd / "results.json").exists()
+    assert not (rd / "report.html").exists()
+    assert store.get_task(task_id)["payload"]["rerun_skip_expand"] is True
+
+    engine._write(rd / "results.json", {"Q1": {"verdict": "通过"}, "Q2": {"verdict": "不通过"}})
+    compare = engine._build_rerun_compare(
+        rd, {"profile": PROFILE_NAME, "verdict_mode": "binary"},
+        [{"qid": "Q1"}, {"qid": "Q2"}],
+        {"Q1": {"verdict": "通过"}, "Q2": {"verdict": "不通过"}})
+    assert compare["has_previous"] is True
+    assert compare["summary"]["improved"] == 1
+    assert compare["summary"]["regressed"] == 1
+    store.update_task_fields(task_id, {"deleted_at": store.now()})
+    engine.batch_tasks([task_id], "purge")
+
+
+def test_delete_profile_blocked_when_used():
+    _ensure_profile()
+    task_id = "profile-use-selftest"
+    store.purge_task(task_id)
+    store.save_task(task_id, "DONE", profile=PROFILE_NAME,
+                    title="使用标准", payload={"profile": PROFILE_NAME})
+    with pytest.raises(ValueError, match="仍被"):
+        engine.delete_profile(PROFILE_NAME)
+    store.purge_task(task_id)
+    result = engine.delete_profile(PROFILE_NAME)
+    assert result["deleted"] is True

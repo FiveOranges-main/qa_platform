@@ -28,6 +28,12 @@
 
 代码使用 Python 标准库实现，推荐 Python 3.10+，当前验证环境为 Python 3.12。
 
+运行平台不需要第三方依赖；开发测试需要 `pytest`：
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
 不依赖 `pyyaml`、`flask`、`fastapi`、`requests`。
 
 ### 外部 skill
@@ -141,7 +147,12 @@ POST /api/credentials/clear
 ## 4. 启动 Web 平台
 
 ```powershell
+# 仅运行平台时不需要安装依赖
 python scripts/server.py
+
+# 运行自动化测试时先安装开发依赖
+python -m pip install -r requirements.txt
+python -m pytest -q
 ```
 
 浏览器打开：
@@ -150,17 +161,21 @@ python scripts/server.py
 http://127.0.0.1:8765/
 ```
 
+Windows 也可使用：
+
+```powershell
+.\start.bat
+```
+
 页面包含五个视图：
 
 | 视图 | 作用 |
 |---|---|
-| 总览 | 任务数、通过率、用例数、最近任务 |
-| 任务中心 | 用例结果、判定依据、重判标记 |
+| 总览 | 任务数、通过率、最近任务、快速开始 |
+| 任务中心 | 任务状态、批量操作、重跑、详情抽屉、用例结果 |
 | 报告中心 | 已完成任务的报告入口 |
-| Profile 管理 | 查看/编辑 profile，保存为新版本 |
+| Profile 管理 | 查看/编辑/删除判卷标准，保存为新版本 |
 | 新建任务 | 创建 run_only / expand_and_run 任务 |
-
-当前前端已接后端数据，但**确认过滤字段、审核用例、续跑、取消任务仍通过 API 操作**，页面暂未做按钮。
 
 ---
 
