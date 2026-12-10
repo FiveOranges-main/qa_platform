@@ -16,6 +16,7 @@
 - **任务化执行**：SQLite 持久化任务状态，后台队列执行，SSE/状态事件落盘。
 - **人工闸门**：过滤字段未确认、拓展用例待审核时任务停在 `WAIT_CONFIRM`。
 - **断点续跑**：只补 `progress.json` 中无答案的题。
+- **人工判读**：关闭自动判读后进入 `WAIT_REVIEW`，逐题录入判定/分数，全部完成后自动生成报告。
 - **模型判读**：可选，固定 system prompt + JSON schema + `temperature=0`。
 - **取数拓展**：模板 × `data.json` 数据行生成用例，字段值可溯源。
 - **报告中心**：HTML 报告、拓展 diff、跨轮次基线、事件存证。
@@ -335,6 +336,8 @@ Excel 中若含评判标准列，平台会优先按表内标准判卷；五个�
 | POST | `/api/tasks/batch` | 批量操作任务：cancel/resume/rerun/archive/unarchive/delete/restore/purge |
 | POST | `/api/tasks/<id>/confirm` | 确认过滤字段 / 提交审核 |
 | POST | `/api/tasks/<id>/resume` | 续跑（只补未完成题） |
+| GET | `/api/tasks/<id>/manual-review` | 获取人工判读数据 |
+| POST | `/api/tasks/<id>/manual-review` | 保存人工判读结果；全部完成后生成报告 |
 | POST | `/api/tasks/<id>/rerun` | 重跑（清空采集/判读/报告结果，按当前用例从头执行） |
 | POST | `/api/tasks/<id>/cancel` | 取消 |
 | GET | `/api/tasks/<id>/view-data` | 前端用例视图数据 |

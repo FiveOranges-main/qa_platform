@@ -602,6 +602,20 @@ assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
 - 若 Excel 只有一个角色且 cURL 中未声明角色，用表中角色补全任务目标
 - 若 Excel 角色与 cURL 中角色不一致，创建任务直接拒绝
 
+### 6.29 人工判读界面
+
+- 关闭 `auto_judge` 后，采集完成进入 `WAIT_REVIEW`，不再调用模型判读
+- 任务中心新增“需处理/待判读”口径和“待判读”筛选
+- 任务详情抽屉新增人工判读区域，逐题展示问题、预期和真实回答
+- binary 模式录入“判定 + 判定理由”
+- score 模式录入各维度分数、判定说明、扣分点、漏答点
+- 支持部分保存；全部题完成后自动生成报告并把任务置为 `DONE`
+- 新增接口：
+  - `GET /api/tasks/<id>/manual-review`
+  - `POST /api/tasks/<id>/manual-review`
+- 人工判读结果写入 `results.json`，标记 `manual_reviewed / rejudged / judge_source=manual`
+- 低于通过线的 score 结果必须填写扣分点
+
 ---
 
 ## 7. 验证记录
@@ -640,6 +654,7 @@ assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
 | 判卷标准删除 | 未引用标准可删除；被引用标准被明确拦截 |
 | 重跑变化 | 快照、逐题判定/分数变化、报告区块均验证 |
 | 单一角色约束 | 多角色 Excel 拒绝、角色冲突拒绝、单角色通过均验证 |
+| 人工判读 | binary/score 保存、非法判定拦截、报告生成、界面保存均验证 |
 | 30 条基线任务 | cases/results/task 均为 30 条；平台重渲染报告成功 |
 | profile 版本索引 | `profiles/index.json` 正确记录 v1/v2 与引用数 |
 | `WAIT_CONFIRM` → cancel → resume | 状态流转通过；cancel 返回终止 PID 列表 |

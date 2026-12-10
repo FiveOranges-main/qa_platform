@@ -128,6 +128,8 @@ class Handler(BaseHTTPRequestHandler):
                         data = (rd / "pending_rejudge.json")
                 elif what == "view-data":
                     return self._json(200, engine.view_data(task_id))
+                elif what == "manual-review":
+                    return self._json(200, engine.manual_review_view(task_id))
                 else:
                     return self._json(404, {"error": "unknown task resource"})
                 return self._json(200, json.loads(data.read_text(encoding="utf-8")) if data.exists() else {})
@@ -230,6 +232,8 @@ class Handler(BaseHTTPRequestHandler):
                         task_id, body.get("curl_text", ""), body.get("cookie_env") or "QA_COOKIE"))
                 if action == "settings":
                     return self._json(200, engine.update_task_settings(task_id, body))
+                if action == "manual-review":
+                    return self._json(200, engine.save_manual_review(task_id, body))
                 if action == "confirm":
                     return self._json(200, engine.confirm_task(task_id, body))
                 if action == "resume":

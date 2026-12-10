@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import html
 import json
 import os
 import queue
@@ -25,7 +26,7 @@ from profile_utils import (
     profile_exists, profile_sha256, validate_profile, write_profile,
 )
 from review_gate import apply_queue, build_queue
-from sync_results import to_html
+from sync_results import _plain, to_html
 
 import platform_store as store
 
@@ -43,6 +44,7 @@ class PipelineCancelled(RuntimeError):
 
 
 ACTIVE_STATES = ("CREATED", "VALIDATING", "EXPANDING", "COLLECTING", "SCORING", "REPORTING")
+MANUAL_STATES = ("WAIT_REVIEW", "DONE", "FAILED")
 
 _Q = queue.Queue()
 _QUEUED = set()
@@ -648,6 +650,12 @@ def _run_task(task_id):
         if not _collect(task_id, rd, payload):
             return
 
+        exec_cfg = payload.get("execution") or {}
+        if not exec_cfg.get("auto_judge", True):
+            _state(task_id, "WAIT_REVIEW", error="等待人工判读")
+            store.event(task_id, "WAIT_REVIEW", "manual_review_wait", "自动判读已关闭，等待人工录入判定结果")
+            return
+
         _state(task_id, "SCORING")
         _ensure_active(task_id)
         _score(task_id, rd, payload, profile)
@@ -925,8 +933,8 @@ def _build_rerun_compare(rd, task, cases, results):
     }
 
 
-def _report(task_id, rd, payload):
-    _ensure_active(task_id)
+def _render_report_artifacts(task_id, rd, payload):
+    """渲染报告并生成基线/重跑对比区块；供自动流程和人工判读共用。"""
     p = _script(str(Path(__file__).with_name("render_report.py")),
                 ["--task", rd / "task.json", "--out", rd / "report.html"],
                 task_id=task_id, label="render")
@@ -951,9 +959,16 @@ def _report(task_id, rd, payload):
     _write(rd / "baseline_compare.json", {"items": items})
     _write(rd / "rerun_compare.json", _build_rerun_compare(rd, task, cases, results))
     # diff 追加到报告：重渲染一次，使新增区块进入 HTML
-    _script(str(Path(__file__).with_name("render_report.py")),
-            ["--task", rd / "task.json", "--out", rd / "report.html"],
-            task_id=task_id, label="render_final")
+    p = _script(str(Path(__file__).with_name("render_report.py")),
+                ["--task", rd / "task.json", "--out", rd / "report.html"],
+                task_id=task_id, label="render_final")
+    if p.returncode != 0:
+        raise PipelineFail("报告渲染失败 exit=%s" % p.returncode)
+
+
+def _report(task_id, rd, payload):
+    _ensure_active(task_id)
+    _render_report_artifacts(task_id, rd, payload)
 
 
 def profile_mode(task):
@@ -1063,6 +1078,135 @@ def list_views():
     return [task_brief(r) for r in store.list_tasks()]
 
 
+def manual_review_view(task_id):
+    """人工判读数据：只读取题目、答案和现有结果，不触发模型。"""
+    row = store.get_task(task_id)
+    if not row:
+        raise KeyError(task_id)
+    rd = run_dir(task_id)
+    task = _read(rd / "task.json", {})
+    cases = _read(rd / "cases.json", []) or []
+    results = _read(rd / "results.json", {}) or {}
+    progress = _read(rd / "progress.json", {}) or {}
+    try:
+        profile, _, _ = load_profile(task.get("profile", ""))
+    except Exception:
+        profile = {}
+    mode = profile.get("verdict_mode", "binary")
+    items = []
+    for c in cases:
+        qid = c.get("qid")
+        r = results.get(qid, {}) or {}
+        answer = (progress.get(qid) or {}).get("answer") or _plain(r.get("answer_html", ""))
+        item = {
+            "qid": qid, "prompt": c.get("prompt", ""), "expected": c.get("expected", ""),
+            "category": c.get("category", ""), "answer": answer,
+            "verdict": r.get("verdict", ""), "reason": r.get("reason", ""),
+            "rejudged": r.get("rejudged", ""), "manual": bool(r.get("manual_reviewed")),
+        }
+        if mode == "score":
+            dims = profile.get("dimensions", []) or []
+            item["scores"] = {d.get("key"): r.get(d.get("key"), 0) for d in dims}
+            item["why"] = r.get("why", "")
+            item["issues"] = r.get("issues", []) or []
+            item["miss"] = r.get("miss", []) or []
+        items.append(item)
+    return {
+        "task_id": task_id, "state": row["state"], "mode": mode,
+        "editable": row["state"] in MANUAL_STATES and not row.get("deleted_at") and not row.get("archived_at"),
+        "verdicts": profile.get("verdicts", []) or [],
+        "dimensions": profile.get("dimensions", []) or [],
+        "thresholds": profile.get("thresholds", {}) or {},
+        "items": items,
+    }
+
+
+def save_manual_review(task_id, payload):
+    """保存人工判读结果；仅在采集完成后的可判读状态下允许。"""
+    row = store.get_task(task_id)
+    if not row:
+        raise KeyError(task_id)
+    if row["state"] not in MANUAL_STATES or row.get("deleted_at") or row.get("archived_at"):
+        raise ValueError("当前任务状态不能进行人工判读")
+    rd = run_dir(task_id)
+    task = _read(rd / "task.json", {})
+    cases = _read(rd / "cases.json", []) or []
+    results = _read(rd / "results.json", {}) or {}
+    profile, _, _ = load_profile(task.get("profile", ""))
+    mode = profile.get("verdict_mode", "binary")
+    by_qid = {c.get("qid"): c for c in cases}
+    submitted = payload.get("items") if isinstance(payload, dict) else None
+    if not isinstance(submitted, list) or not submitted:
+        raise ValueError("判读结果不能为空")
+    now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+    updated = []
+    for item in submitted:
+        if not isinstance(item, dict):
+            continue
+        qid = item.get("qid")
+        if qid not in by_qid:
+            raise ValueError("未知题号: %s" % qid)
+        r = results.setdefault(qid, {})
+        if mode == "binary":
+            verdict = str(item.get("verdict") or "").strip()
+            reason = str(item.get("reason") or "").strip()
+            labels = {str(v.get("key")): v.get("label") for v in profile.get("verdicts", [])}
+            allowed = set(labels.values()) | set(labels.keys())
+            if not verdict or verdict not in allowed:
+                raise ValueError("题号 %s 的判定不合法: %s" % (qid, verdict))
+            if not reason:
+                raise ValueError("题号 %s 缺少判定理由" % qid)
+            r["verdict"] = labels.get(verdict, verdict)
+            r["reason"] = reason
+        else:
+            from render_report import compute_total
+            scores = item.get("scores") or {}
+            if not isinstance(scores, dict):
+                raise ValueError("题号 %s 的分数格式不正确" % qid)
+            for d in profile.get("dimensions", []) or []:
+                key, mx, mn = d.get("key"), d.get("max"), d.get("min")
+                value = scores.get(key)
+                if not isinstance(value, (int, float)):
+                    raise ValueError("题号 %s 缺少维度 %s 的分数" % (qid, key))
+                if mx == 0 and isinstance(mn, (int, float)):
+                    if not (mn <= value <= 0):
+                        raise ValueError("题号 %s 维度 %s 超出范围" % (qid, key))
+                elif isinstance(mx, (int, float)) and not (0 <= value <= mx):
+                    raise ValueError("题号 %s 维度 %s 超出范围" % (qid, key))
+                r[key] = value
+            r["total"] = compute_total(profile, r)
+            r["why"] = str(item.get("why") or "").strip()
+            issues = item.get("issues") or []
+            if isinstance(issues, str):
+                issues = [x.strip() for x in re.split(r"[\n,，]", issues) if x.strip()]
+            if not isinstance(issues, list):
+                raise ValueError("题号 %s 的扣分点必须是数组" % qid)
+            pass_line = (profile.get("thresholds") or {}).get("pass", 85)
+            if r["total"] < pass_line and not issues:
+                raise ValueError("题号 %s 总分低于通过线，必须填写扣分点" % qid)
+            r["issues"] = issues
+            miss = item.get("miss") or []
+            r["miss"] = miss if isinstance(miss, list) else [str(miss)]
+        r["manual_reviewed"] = True
+        r["rejudged"] = now
+        r["judge_source"] = "manual"
+        updated.append(qid)
+    _write(rd / "results.json", results)
+    reviewed = sum(1 for c in cases if (results.get(c.get("qid")) or {}).get("manual_reviewed"))
+    complete = bool(cases) and reviewed >= len(cases)
+    if complete:
+        _render_report_artifacts(task_id, rd, payload)
+        store.save_task(task_id, "DONE", error="", report_path=str(rd / "report.html"))
+        store.event(task_id, "DONE", "manual_review_complete",
+                    "人工判读完成 %d 题，报告已生成" % len(updated))
+    else:
+        store.save_task(task_id, "WAIT_REVIEW", error="人工判读未完成")
+        store.event(task_id, "WAIT_REVIEW", "manual_review_saved",
+                    "已保存 %d 题，待判读 %d 题" % (len(updated), len(cases) - reviewed))
+    return {"task_id": task_id, "updated": updated, "reviewed": reviewed,
+            "total": len(cases), "complete": complete, "state": store.get_task(task_id)["state"]}
+
+
 def get_task_view(task_id):
     row = store.get_task(task_id)
     if not row:
@@ -1076,6 +1220,7 @@ def get_task_view(task_id):
         "results": _read(rd / "results.json", {}),
         "events": store.events(task_id),
         "view_data": view_data(task_id),
+        "manual_review": manual_review_view(task_id),
         "rerun_compare": _read(rd / "rerun_compare.json", {}),
         "report_url": "/tasks/%s/report" % task_id,
     }
