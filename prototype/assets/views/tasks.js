@@ -1,5 +1,5 @@
 import { S } from '../lib/state.js';
-import { esc, val, checked, api, stateBadge, stateLabel, setBusy, toast, statusBanner, taskStatusGroup, reportUrl, defaultDims } from '../lib/core.js';
+import { esc, val, numVal, checked, api, stateBadge, stateLabel, setBusy, toast, statusBanner, taskStatusGroup, reportUrl, defaultDims } from '../lib/core.js';
 
 function taskActions(t){
   const id=esc(t.task_id),btns=[];

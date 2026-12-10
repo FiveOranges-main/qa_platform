@@ -457,6 +457,11 @@ def confirm_task(task_id, confirm):
         task["case_count"] = len(_read(rd / "cases.json", []))
         _write(rd / "task.json", task)
         store.event(task_id, "WAIT_CONFIRM", "review_applied", "approved=%d rejected=%d" % (len(approved), len(rejected)))
+    # 确认后跳过重复拓展：审核候选已经合并进 cases.json。
+    expansion["filter_field_confirmed"] = True
+    expansion["require_review"] = False
+    payload["rerun_skip_expand"] = True
+    payload["pending_review"] = False
     store.save_task(task_id, "VALIDATING", payload=payload, error="")
     _enqueue(task_id)
     return {"task_id": task_id, "state": "VALIDATING"}
@@ -469,6 +474,7 @@ def resume_task(task_id):
     if row["state"] not in ("PAUSED", "CANCELLED", "FAILED"):
         return {"task_id": task_id, "state": row["state"], "message": "当前状态无需续跑"}
     store.save_task(task_id, "COLLECTING", error="", retry_after=None, watchdog_retries=0)
+    store.update_task_fields(task_id, {"retry_after": None})
     store.event(task_id, "COLLECTING", "resume", "使用 --failed 只补未完成题")
     _enqueue(task_id)
     return {"task_id": task_id, "state": "COLLECTING"}
@@ -529,6 +535,7 @@ def rerun_task(task_id):
     payload["rerun_skip_expand"] = True
     store.save_task(task_id, "CREATED", payload=payload, error="",
                     retry_after=None, watchdog_retries=0, report_path=None)
+    store.update_task_fields(task_id, {"retry_after": None, "report_path": None})
     store.event(task_id, "CREATED", "rerun",
                 "清空采集/判读结果，使用当前用例重跑；终止进程 %s" % stopped)
     _enqueue(task_id)

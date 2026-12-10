@@ -64,9 +64,9 @@
   <div class="attention-strip" id="attentionStrip"></div>
   <div class="card">
     <div class="toolbar">
-      <input id="taskSearch" class="search" placeholder="搜索任务名称 / 编号…" oninput="renderTaskCenter(LAST_TASKS)">
-      <select id="taskProfileFilter" onchange="renderTaskCenter(LAST_TASKS)"><option value="">全部判卷标准</option></select>
-      <select id="taskTimeFilter" onchange="renderTaskCenter(LAST_TASKS)"><option value="">全部时间</option><option value="today">今天</option><option value="7d">近 7 天</option></select>
+      <input id="taskSearch" class="search" placeholder="搜索任务名称 / 编号…" oninput="renderTaskCenterFiltered()">
+      <select id="taskProfileFilter" onchange="renderTaskCenterFiltered()"><option value="">全部判卷标准</option></select>
+      <select id="taskTimeFilter" onchange="renderTaskCenterFiltered()"><option value="">全部时间</option><option value="today">今天</option><option value="7d">近 7 天</option></select>
       <button class="btn ghost" onclick="boot()">刷新</button>
     </div>
     <div class="filter-tabs" id="taskFilterTabs">

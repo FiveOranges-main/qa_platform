@@ -13,7 +13,7 @@ function openTokenModal(){
   document.getElementById('tokenMask').classList.add('on');
 }
 function closeTokenModal(){document.getElementById('tokenMask').classList.remove('on')}
-const esc=s=>String(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const esc=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 function val(id){const e=document.getElementById(id);return e?e.value.trim():''}
 function parseJson(text,fallback){try{return JSON.parse(text||'{}')}catch(e){return fallback}}
 function numVal(id,def){const e=document.getElementById(id);const n=e?parseInt(e.value,10):NaN;return Number.isFinite(n)?n:def}

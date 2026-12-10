@@ -14,7 +14,8 @@ async function refreshLive(){
   try{
     const tasks=await api('/tasks');
     renderRecent(tasks);renderTaskCenter(tasks);renderReports(tasks);
-    if(S.CURRENT_TASK_ID&&tasks.some(t=>t.task_id===S.CURRENT_TASK_ID)){
+    const drawerOpen=document.getElementById('taskDrawer')?.classList.contains('on');
+    if(!drawerOpen&&S.CURRENT_TASK_ID&&tasks.some(t=>t.task_id===S.CURRENT_TASK_ID)){
       const d=await api('/api/tasks/'+encodeURIComponent(S.CURRENT_TASK_ID));
       renderTaskDetail(d);
       if((d.view_data||[]).length)renderRows(d.view_data);
@@ -23,6 +24,7 @@ async function refreshLive(){
 }
 function startLiveRefresh(){if(S.REFRESH_TIMER)clearInterval(S.REFRESH_TIMER);S.REFRESH_TIMER=setInterval(refreshLive,15000)}
 function go(view){coreGo(view);if(view==='system')refreshSystem()}
+function renderTaskCenterFiltered(){renderTaskCenter(S.LAST_TASKS)}
 async function boot(){
   try{
     const session=await api('/api/session');
@@ -58,12 +60,17 @@ async function boot(){
 
 document.querySelectorAll('.nav a,.bottom-nav button').forEach(a=>a.onclick=()=>go(a.dataset.v));
 window.addEventListener('DOMContentLoaded',boot);
-if(['dash','tasks','report','profile','new','system'].includes(location.hash.slice(1)))go(location.hash.slice(1));
+window.addEventListener('hashchange',()=>routeFromHash());
+function routeFromHash(){
+  const view=location.hash.slice(1);
+  if(['dash','tasks','report','profile','new','system'].includes(view))go(view);
+}
+routeFromHash();
 
 Object.assign(window,{
   boot,go,openTokenModal,closeTokenModal,saveApiToken,
   renderRows,tog,togAnswer,
-  renderRecent,renderTaskCenter,renderReports,renderProfileCards,renderSystem,refreshSystem,
+  renderRecent,renderTaskCenter,renderTaskCenterFiltered,renderReports,renderProfileCards,renderSystem,refreshSystem,
   taskActions,confirmTask,resumeTask,rerunTask,cancelTask,
   saveTaskCurl,saveTaskSettings,openCurlParse,closeCurlParse,
   openReview,closeReview,submitReview,

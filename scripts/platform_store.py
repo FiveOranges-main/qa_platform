@@ -161,7 +161,8 @@ def find_by_request_id(request_id):
 
 
 def update_task_fields(task_id, fields):
-    allowed = {"state", "archived_at", "deleted_at", "error", "updated_at", "title"}
+    allowed = {"state", "archived_at", "deleted_at", "error", "updated_at", "title",
+               "retry_after", "report_path"}
     data = {k: v for k, v in (fields or {}).items() if k in allowed}
     if not data:
         return
