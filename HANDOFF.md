@@ -668,6 +668,34 @@ assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
   - `python scripts/manage_users.py role <username> <role>`
   - `python scripts/manage_users.py delete <username>`
 
+### 6.32 内置适配器与去本地 skill 化
+
+- 平台默认不再依赖 `~/.workbuddy/skills`
+- 新增 `scripts/adapters/collector/collect.py`，内置 HTTP/SSE 采集器
+  - 去掉原 skill 中硬编码站点地址
+  - Cookie 环境变量由 `auth_env` 配置指定
+- 新增 `scripts/adapters/report/rules.py`
+  - 内置 `loss_of / classify / why_phrase`
+  - 替代 `inject_details.py` 的核心函数
+- 新增 `scripts/adapters/source/common.py`、`fetch.py`、`verify.py`
+  - 内置取数、会话自检、分段拉取、去重和核验
+- 新增脱敏适配器模板：
+  - `config/adapters/k3cloud.example.json`
+  - `config/adapters/ontoqa.example.json`
+  - 真实 `config/adapters/*.json` 已加入 `.gitignore`
+- `scripts/platform_config.py` 新增：
+  - `runtime.use_builtin_adapters`
+  - `runtime.allow_local_skills`
+  - `adapter_script()`
+  - `adapter_config()`
+- 采集、取数、报告渲染调用点已切换到内置适配器，本地 skill 只在显式开启时兼容
+- `GET /api/health` 和 `GET /api/bootstrap` 返回适配器健康状态
+- 新增测试：
+  - 无本地 skill 时适配器路径仍指向仓库内文件
+  - 报告规则来自内置 adapter
+  - 适配器示例脱敏
+  - 内置采集器通过本地 HTTP/SSE 服务完成一次真实采集
+
 ---
 
 ## 7. 验证记录
@@ -709,6 +737,7 @@ assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
 | 人工判读 | binary/score 保存、非法判定拦截、报告生成、界面保存均验证 |
 | 前端模块化 | 模块语法、导入解析、全局桥接、bootstrap、静态骨架均验证 |
 | 用户权限与审计 | 首用户管理员、角色校验、登录拦截、tester 权限、审计脱敏、界面登录登出均验证 |
+| 内置适配器 | 36 个测试通过；无本地 skill 的 HTTP/SSE 采集、适配器健康检查和脱敏模板均验证 |
 | 30 条基线任务 | cases/results/task 均为 30 条；平台重渲染报告成功 |
 | profile 版本索引 | `profiles/index.json` 正确记录 v1/v2 与引用数 |
 | `WAIT_CONFIRM` → cancel → resume | 状态流转通过；cancel 返回终止 PID 列表 |

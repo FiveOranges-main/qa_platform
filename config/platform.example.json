@@ -1,4 +1,14 @@
 {
+  "runtime": {
+    "use_builtin_adapters": true,
+    "allow_local_skills": false
+  },
+  "adapters": {
+    "collector": "scripts/adapters/collector",
+    "source": "scripts/adapters/source",
+    "report": "scripts/adapters/report",
+    "config": "config/adapters"
+  },
   "skills": {
     "qa": "~/.workbuddy/skills/onto-qa-app-question-test",
     "data": "~/.workbuddy/skills/web-data-fetch"

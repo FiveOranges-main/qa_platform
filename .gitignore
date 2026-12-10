@@ -1,6 +1,8 @@
 config/local.env
 config/users.json
 config/users.json.tmp
+config/adapters/*.json
+!config/adapters/*.example.json
 runs/.credentials.json
 runs/audit.jsonl
 __pycache__/

@@ -1,0 +1,40 @@
+{
+ "site": "ontoqa 问答站",
+ "base_url": "https://your-chat-host.example.com",
+ "auth_env": "QA_COOKIE",
+ "headers": {
+  "Content-Type": "application/json",
+  "accept": "application/json",
+  "Origin": "https://your-chat-host.example.com",
+  "Referer": "https://your-chat-host.example.com",
+  "User-Agent": "Mozilla/5.0"
+ },
+ "session_check": {
+  "probe": {
+   "assistant_ref": "your-assistant",
+   "prompt": "你好"
+  },
+  "fail_markers": ["BUDGET_EXCEEDED", "UPSTREAM_UNAVAILABLE", "Not authenticated"],
+  "must_return_nonempty": false
+ },
+ "response": {
+  "type": "sse",
+  "delta_field": "delta",
+  "done_events": ["message.done"],
+  "error_events": ["message.error"],
+  "error_codes": {
+   "BUDGET_EXCEEDED": "stop",
+   "UPSTREAM_UNAVAILABLE": "retry"
+  }
+ },
+ "assistants": {
+  "default": "your-assistant",
+  "list_path": "/assistants"
+ },
+ "pagination": {
+  "style": "none",
+  "gap_seconds": 10,
+  "fail_limit": 3
+ },
+ "note": "SSE 长连接必须逐行读；streamUrl 可为相对路径。"
+}

@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from platform_config import env_name, load_config, skill_script
+from platform_config import adapter_script, env_name, load_config
 
 
 def parse_curl(text):
@@ -151,7 +151,7 @@ def main():
     child_env = os.environ.copy()
     child_env["QA_COOKIE"] = cookie
     child_env["PYTHONIOENCODING"] = "utf-8"
-    cmd = [sys.executable, skill_script("collect.py"),
+    cmd = [sys.executable, adapter_script("collect.py", "collector"),
            "--questions", str(target_path.resolve()), "--config", str(cfg_path)]
     if a.failed:
         cmd.append("--failed")
@@ -178,7 +178,7 @@ def main():
         print("\n[5xx即时重试] 第 %d 轮，失败 %d 题：%s" % (attempt, len(failed), qids))
         retry_path = run_dir / "questions_5xx_retry.json"
         retry_path.write_text(json.dumps(failed, ensure_ascii=False, indent=1), encoding="utf-8")
-        retry_cmd = [sys.executable, skill_script("collect.py"),
+        retry_cmd = [sys.executable, adapter_script("collect.py", "collector"),
                      "--questions", str(retry_path.resolve()), "--config", str(cfg_path)]
         if a.failed:
             retry_cmd.append("--failed")

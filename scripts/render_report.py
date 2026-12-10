@@ -14,7 +14,7 @@ import json
 import os
 from pathlib import Path
 
-from platform_config import load_config, skill_script
+from platform_config import adapter_script, load_config, skill_script
 from profile_utils import check_task_profile, profile_sha256
 
 
@@ -33,17 +33,22 @@ def _read_json(path, default):
 
 
 def _load_inject_module():
-    """动态复用 skill 的 inject_details.loss_of / classify（不修改 skill 源码）。"""
-    path = Path(skill_script("inject_details.py"))
-    if not path.exists():
-        return None
-    try:
-        spec = importlib.util.spec_from_file_location("qa_inject_details", str(path))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
-    except Exception:
-        return None
+    """优先加载仓库内置报告规则；兼容模式下可回退到本地 skill。"""
+    candidates = [Path(adapter_script("rules.py", "report"))]
+    runtime = (load_config().get("runtime") or {})
+    if runtime.get("allow_local_skills"):
+        candidates.append(Path(skill_script("inject_details.py")))
+    for path in candidates:
+        if not path.exists():
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location("qa_report_rules", str(path))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+        except Exception:
+            continue
+    return None
 
 
 def _dims(profile):

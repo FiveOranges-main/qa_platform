@@ -191,6 +191,7 @@ class Handler(BaseHTTPRequestHandler):
                     "tasks": len(store.list_tasks()),
                     "model_configured": bool(model.get("api_url") and os.environ.get(key_env)),
                     "model_name": model.get("name", ""),
+                    "adapters": engine.adapter_status(),
                 })
             if path in ("/api/bootstrap", "/bootstrap"):
                 data = engine.bootstrap_view()

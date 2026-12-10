@@ -1,0 +1,110 @@
+# -*- coding: utf-8 -*-
+"""内置适配器最小回归测试：不依赖本机 WorkBuddy skill。"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import platform_config
+import render_report
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_builtin_adapters_win_without_local_skills(monkeypatch):
+    monkeypatch.setenv("QA_SKILLS_HOME", str(ROOT / "__missing_skills__"))
+    collector = Path(platform_config.adapter_script("collect.py", "collector"))
+    fetch = Path(platform_config.adapter_script("fetch.py", "source"))
+    verify = Path(platform_config.adapter_script("verify.py", "source"))
+    rules = Path(platform_config.adapter_script("rules.py", "report"))
+    assert collector.exists() and collector.parent == ROOT / "scripts" / "adapters" / "collector"
+    assert fetch.exists() and verify.exists()
+    assert rules.exists()
+
+
+def test_report_rules_loaded_from_builtin_adapter(monkeypatch):
+    monkeypatch.setenv("QA_SKILLS_HOME", str(ROOT / "__missing_skills__"))
+    helper = render_report._load_inject_module()
+    assert helper is not None
+    assert helper.loss_of("Q1", "cover", 45, None, {"cover": 40}) == 5
+    assert helper.classify("编号不一致", {"dimensions": [{"key": "fact"}],
+                                          "attribution": {"fact": ["编号"]}}) == "fact"
+
+
+def test_adapter_config_falls_back_to_example():
+    path = Path(platform_config.adapter_config("k3cloud.json"))
+    assert path.exists()
+    assert path.name.endswith(".example.json")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert "your-" in data["base_url"]
+
+
+def test_builtin_collector_runs_http_sse_without_skill(tmp_path, monkeypatch):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            return
+
+        def _json(self, payload):
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            self.rfile.read(length)
+            if self.path == "/sessions":
+                return self._json({"data": {"id": "s1"}})
+            if self.path == "/sessions/s1/messages":
+                return self._json({"data": {"streamUrl": "/stream/s1"}})
+            self.send_error(404)
+
+        def do_GET(self):
+            if self.path != "/stream/s1":
+                return self.send_error(404)
+            body = ('data: {"delta":"答案"}\n\n'
+                    'event: message.done\n\n').encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = "http://127.0.0.1:%d" % server.server_address[1]
+        questions = tmp_path / "questions.json"
+        progress = tmp_path / "progress.json"
+        config = tmp_path / "config.json"
+        questions.write_text(json.dumps([{"qid": "Q1", "prompt": "问题一"}], ensure_ascii=False),
+                             encoding="utf-8")
+        config.write_text(json.dumps({
+            "base_url": base, "assistant_ref": "test-bot",
+            "gap_seconds": 0, "fail_limit": 2,
+            "outputs": {"progress": str(progress)},
+            "auth_env": "QA_TEST_COOKIE",
+        }, ensure_ascii=False), encoding="utf-8")
+
+        env = os.environ.copy()
+        env["QA_TEST_COOKIE"] = "test-session"
+        env["QA_SKILLS_HOME"] = str(ROOT / "__missing_skills__")
+        env["PYTHONIOENCODING"] = "utf-8"
+        cmd = [sys.executable, str(ROOT / "scripts" / "adapters" / "collector" / "collect.py"),
+               "--questions", str(questions), "--config", str(config)]
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=20)
+        assert result.returncode == 0, result.stderr
+        data = json.loads(progress.read_text(encoding="utf-8"))
+        assert data["Q1"]["answer"] == "答案"
+        assert data["Q1"]["err"] is None
+    finally:
+        server.shutdown()
+        server.server_close()

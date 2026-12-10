@@ -83,6 +83,16 @@ def load_config() -> dict:
     cfg["skills"].setdefault("qa", os.environ.get("QA_SKILL_DIR", str(home / "onto-qa-app-question-test")))
     cfg["skills"].setdefault("data", os.environ.get("QA_DATA_SKILL_DIR", str(home / "web-data-fetch")))
 
+    cfg.setdefault("runtime", {})
+    cfg["runtime"].setdefault("use_builtin_adapters", True)
+    cfg["runtime"].setdefault("allow_local_skills", False)
+
+    cfg.setdefault("adapters", {})
+    cfg["adapters"].setdefault("collector", str(root / "scripts" / "adapters" / "collector"))
+    cfg["adapters"].setdefault("source", str(root / "scripts" / "adapters" / "source"))
+    cfg["adapters"].setdefault("report", str(root / "scripts" / "adapters" / "report"))
+    cfg["adapters"].setdefault("config", str(root / "config" / "adapters"))
+
     cfg.setdefault("paths", {})
     cfg["paths"].setdefault("runs", str(root / "runs"))
     cfg["paths"].setdefault("profiles", str(root / "profiles"))
@@ -117,7 +127,7 @@ def load_config() -> dict:
         [x.strip() for x in os.environ.get("QA_ALLOWED_ORIGINS", "").split(",") if x.strip()],
     )
 
-    for section in ("skills", "paths"):
+    for section in ("skills", "paths", "adapters"):
         for k, v in list(cfg[section].items()):
             if isinstance(v, str):
                 cfg[section][k] = _expand(v, root)
@@ -138,6 +148,34 @@ def skill_script(script_name: str, skill: str = "qa") -> str:
 def skill_asset(relative: str, skill: str = "data") -> str:
     cfg = load_config()
     return str(Path(cfg["skills"][skill]) / relative)
+
+
+def adapter_script(script_name: str, kind: str = "source") -> str:
+    """返回内置适配器脚本路径；只有显式开启时才回退到本地 skill。"""
+    cfg = load_config()
+    runtime = cfg.get("runtime") or {}
+    builtin = Path(cfg["adapters"][kind]) / script_name
+    if runtime.get("use_builtin_adapters", True) and builtin.exists():
+        return str(builtin)
+    if runtime.get("allow_local_skills"):
+        skill = "qa" if kind == "collector" else "data"
+        return skill_script(script_name, skill)
+    return str(builtin)
+
+
+def adapter_config(name: str) -> str:
+    """适配器配置：优先 config/adapters/<name>，再找内置示例。"""
+    explicit = Path(name)
+    if explicit.exists():
+        return str(explicit)
+    cfg = load_config()
+    base = Path(cfg["adapters"]["config"])
+    candidate = base / name
+    if candidate.exists():
+        return str(candidate)
+    example = base / (name if name.endswith(".example.json") else
+                      name.replace(".json", ".example.json"))
+    return str(example if example.exists() else candidate)
 
 
 def env_name(value: str | None, default: str) -> str:

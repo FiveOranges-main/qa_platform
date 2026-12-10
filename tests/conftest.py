@@ -12,12 +12,20 @@ from pathlib import Path
 import pytest
 
 TEST_ROOT = Path(tempfile.mkdtemp(prefix="qa_platform_tests_"))
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 (TEST_ROOT / "config").mkdir(parents=True, exist_ok=True)
 (TEST_ROOT / "runs").mkdir(parents=True, exist_ok=True)
 (TEST_ROOT / "profiles").mkdir(parents=True, exist_ok=True)
 (TEST_ROOT / "assets").mkdir(parents=True, exist_ok=True)
 
 CONFIG = {
+    "runtime": {"use_builtin_adapters": True, "allow_local_skills": False},
+    "adapters": {
+        "collector": str(PROJECT_ROOT / "scripts" / "adapters" / "collector"),
+        "source": str(PROJECT_ROOT / "scripts" / "adapters" / "source"),
+        "report": str(PROJECT_ROOT / "scripts" / "adapters" / "report"),
+        "config": str(PROJECT_ROOT / "config" / "adapters"),
+    },
     "paths": {
         "runs": str(TEST_ROOT / "runs"),
         "profiles": str(TEST_ROOT / "profiles"),

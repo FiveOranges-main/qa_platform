@@ -37,22 +37,51 @@ python -m pip install -r requirements.txt
 
 不依赖 `pyyaml`、`flask`、`fastapi`、`requests`。
 
-### 外部 skill
+### 内置适配器
 
-平台会调用两个已安装的 skill：
+平台默认使用仓库内置适配器，不依赖本机 WorkBuddy skill：
 
 ```text
-~/.workbuddy/skills/onto-qa-app-question-test
-~/.workbuddy/skills/web-data-fetch
+scripts/adapters/collector/collect.py    # HTTP/SSE 采集
+scripts/adapters/source/                 # 取数与核验
+scripts/adapters/report/rules.py         # 报告评分规则
 ```
 
-如路径不同，可设置：
+可在 `GET /api/health` 中检查适配器是否齐全。
+
+旧的本地 skill 只作为兼容项保留。只有显式开启时才使用：
+
+```json
+{
+  "runtime": {
+    "use_builtin_adapters": true,
+    "allow_local_skills": true
+  }
+}
+```
+
+或设置对应 skill 目录：
 
 ```powershell
 $env:QA_SKILLS_HOME = "你的 skills 根目录"
 ```
 
-或在 `config/platform.json` 中修改 `skills.qa` / `skills.data`。
+### 取数适配器配置
+
+仓库提供脱敏模板：
+
+```text
+config/adapters/k3cloud.example.json
+config/adapters/ontoqa.example.json
+```
+
+真实配置复制到同名不带 `.example` 的文件后填写：
+
+```powershell
+Copy-Item config/adapters/k3cloud.example.json config/adapters/k3cloud.json
+```
+
+真实 `config/adapters/*.json` 已加入 `.gitignore`，不会进入 Git。
 
 ### 配置
 

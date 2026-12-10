@@ -20,7 +20,21 @@ from types import SimpleNamespace
 import credential_store
 from curl_credentials import extract_credentials
 from expand_cases import compute_diff, generate, merge_candidates
-from platform_config import load_config, profiles_dir, run_dir, skill_asset, skill_script
+from platform_config import (
+    adapter_config, adapter_script, load_config, profiles_dir, run_dir,
+    skill_asset, skill_script,
+)
+
+
+def adapter_status():
+    """启动时检查内置适配器是否齐全。"""
+    result = {}
+    for kind, filename in (("collector", "collect.py"), ("source", "fetch.py"),
+                           ("source", "verify.py"), ("report", "rules.py")):
+        path = Path(adapter_script(filename, kind))
+        key = "%s/%s" % (kind, filename)
+        result[key] = {"path": str(path), "exists": path.exists()}
+    return result
 from profile_utils import (
     assert_profile, assert_profile_name, freeze_task_profile, load_profile,
     profile_exists, profile_sha256, validate_profile, write_profile,
@@ -691,9 +705,9 @@ def _expand(task_id, rd, payload, profile):
     adapter_ref = source.get("adapter") or "k3cloud.json"
     adapter = Path(adapter_ref)
     if not adapter.exists():
-        adapter = Path(skill_asset("adapters/" + adapter_ref, "data"))
+        adapter = Path(adapter_config(adapter_ref))
     if not adapter.exists():
-        raise PipelineFail("取数 adapter 不存在: %s" % adapter_ref)
+        raise PipelineFail("取数 adapter 不存在: %s；请从 config/adapters/*.example.json 复制并填写" % adapter_ref)
     adapter_data = _read(adapter, {})
     obj = source.get("object")
     if not obj:
@@ -702,20 +716,26 @@ def _expand(task_id, rd, payload, profile):
     if not obj:
         raise PipelineFail("adapter 未声明 object")
     if source.get("curl_file"):
-        _script(skill_script("parse_curl.py", "data"),
-                ["--curl-file", source["curl_file"], "--out", rd / "source_request.json"],
-                task_id=task_id, label="parse_curl")
+        parsed_source = extract_credentials(Path(source["curl_file"]).read_text(encoding="utf-8"))
+        _write(rd / "source_request.json", {
+            "base_url": parsed_source.get("base_url", ""),
+            "assistant_ref": parsed_source.get("assistant_ref", ""),
+            "cookie_names": sorted((parsed_source.get("cookies") or {}).keys()),
+            "block_count": parsed_source.get("block_count", 0),
+            "has_message": bool(parsed_source.get("has_message")),
+            "sanitized_curl": parsed_source.get("sanitized_curl", ""),
+        })
     fetch_args = ["--adapter", adapter, "--object", obj, "--out", rd / "data.json",
                   "--filter", source.get("filter", "")]
     if expansion.get("filter_field_confirmed"):
         fetch_args.append("--filter-confirmed")
     if source.get("cap"):
         fetch_args += ["--cap", source["cap"]]
-    p = _script(skill_script("fetch.py", "data"), fetch_args, env=source_cred,
+    p = _script(adapter_script("fetch.py", "source"), fetch_args, env=source_cred,
                 task_id=task_id, label="fetch")
     if p.returncode != 0:
         raise PipelineFail("取数失败 exit=%s" % p.returncode)
-    p = _script(skill_script("verify.py", "data"),
+    p = _script(adapter_script("verify.py", "source"),
                 ["--data", rd / "data.json", "--adapter", adapter, "--out", rd / "manifest.json"],
                 env=source_cred, task_id=task_id, label="verify")
     if p.returncode != 0:
@@ -1230,6 +1250,7 @@ def bootstrap_view():
             "name": model.get("name", ""),
         },
         "sample_view_data": sample,
+        "adapters": adapter_status(),
     }
 
 
