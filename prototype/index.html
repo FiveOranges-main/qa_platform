@@ -230,14 +230,9 @@
     <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
       <button class="btn" id="loginBtn" onclick="loginUser()">登录</button>
       <button class="btn ghost" id="loginLogoutBtn" onclick="logoutUser()" style="display:none">退出登录</button>
-      <span class="hint" id="loginMsg">管理员可在“权限与审计”中创建用户。</span>
-    </div>
-    <div class="note" style="margin-top:14px">兼容旧方式：若服务端配置了共享 API Token，也可在下面填写。</div>
-    <div class="fld" style="margin-top:8px"><label>API Token（可选）</label><input id="apiToken" type="password" placeholder="一般无需填写"></div>
-    <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
-      <button class="btn ghost" onclick="saveApiToken()">保存 API Token</button>
       <button class="btn ghost" onclick="closeTokenModal()">取消</button>
     </div>
+    <div class="hint" id="loginMsg" style="margin-top:10px">管理员可在“权限与审计”中创建用户。</div>
   </div>
 </div>
 

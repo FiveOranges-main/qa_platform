@@ -37,6 +37,8 @@ def test_index_is_module_shell_without_seed_or_inline_code():
     assert '<link rel="stylesheet" href="/prototype/assets/qa.css">' in html
     assert 'id="v-system"' in html
     assert 'id="loginUser"' in html
+    assert 'id="apiToken"' not in html
+    assert 'saveApiToken()' not in html
     assert not (ROOT / "prototype" / "index.template.html").exists()
 
 

@@ -95,7 +95,7 @@ python scripts/manage_users.py reset <用户名>
 | `QA_ASSISTANT_REF` | 被测助手标识，可选；也可从 cURL 解析 |
 | `QA_SERVER_HOST` | 服务监听地址，默认 `127.0.0.1` |
 | `QA_SERVER_PORT` | 服务端口，默认 `8765` |
-| `QA_API_TOKEN` | 平台 API Token；设置后 API/报告需要鉴权 |
+| `QA_API_TOKEN` | 兼容旧脚本的服务端 API Token；界面不再提供输入框，日常使用用户账号登录 |
 | `QA_ALLOWED_ORIGINS` | CORS 白名单，逗号分隔；为空表示只允许同源 |
 | `QA_LOCK_TTL_SECONDS` | 账号锁租约秒数，默认 `300` |
 

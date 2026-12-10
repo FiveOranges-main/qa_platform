@@ -22,8 +22,11 @@ function getApiToken(){try{return localStorage.getItem('qa_api_token')||''}catch
 function getSessionToken(){try{return localStorage.getItem('qa_session_token')||''}catch(e){return ''}}
 function getAuthToken(){return getSessionToken()||getApiToken()}
 function saveApiToken(){
-  try{localStorage.setItem('qa_api_token',document.getElementById('apiToken').value.trim())}catch(e){}
-  closeTokenModal();
+  try{
+    const input=document.getElementById('apiToken');
+    if(input)localStorage.setItem('qa_api_token',input.value.trim());
+  }catch(e){}
+  if(document.getElementById('tokenMask'))closeTokenModal();
   boot();
 }
 function canWrite(){return Boolean((S.AUTH&&S.AUTH.permissions&&S.AUTH.permissions.write)||S.AUTH&&S.AUTH.auth_mode==='local')}
