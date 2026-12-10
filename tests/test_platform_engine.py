@@ -63,6 +63,24 @@ def test_create_task_request_id_is_idempotent_and_title_unique():
         engine.batch_tasks([task_id], "purge")
 
 
+def test_create_task_rejects_mixed_case_roles():
+    _ensure_profile()
+    payload = _create_payload("多角色任务", "req-mixed-role")
+    payload["cases"]["inline"][0]["assistant_ref"] = "cs-faq"
+    payload["cases"]["inline"].append(
+        {"qid": "Q2", "prompt": "问题二", "expected": "要点二", "assistant_ref": "erp-query"})
+    with pytest.raises(ValueError, match="只能包含一个角色助手"):
+        engine.create_task(payload)
+
+
+def test_create_task_rejects_case_role_conflict_with_curl():
+    _ensure_profile()
+    payload = _create_payload("角色冲突任务", "req-role-conflict")
+    payload["cases"]["inline"][0]["assistant_ref"] = "erp-query"
+    with pytest.raises(ValueError, match="不一致"):
+        engine.create_task(payload)
+
+
 def test_batch_delete_restore_and_purge():
     task_id = "batch-selftest"
     store.purge_task(task_id)

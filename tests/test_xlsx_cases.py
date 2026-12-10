@@ -44,6 +44,27 @@ def test_parse_xlsx_cases_reads_header_and_rows():
     assert result["cases"][1]["criteria_source"] == "table"
 
 
+def test_parse_xlsx_cases_accepts_single_assistant_role():
+    data = _xlsx([
+        ["题号", "测试问题", "评判标准", "目标助手"],
+        ["Q1", "问题一", "标准一", "cs-faq"],
+        ["Q2", "问题二", "标准二", "cs-faq"],
+    ])
+    result = parse_xlsx_cases(data, "single-role.xlsx")
+    assert result["summary"]["assistant_ref"] == "cs-faq"
+    assert all(c["assistant_ref"] == "cs-faq" for c in result["cases"])
+
+
+def test_parse_xlsx_cases_rejects_multiple_assistant_roles():
+    data = _xlsx([
+        ["题号", "测试问题", "评判标准", "目标助手"],
+        ["Q1", "问题一", "标准一", "cs-faq"],
+        ["Q2", "问题二", "标准二", "erp-query"],
+    ])
+    with pytest.raises(ValueError, match="只能包含一个角色助手"):
+        parse_xlsx_cases(data)
+
+
 def test_parse_xlsx_cases_rejects_duplicate_qid():
     data = _xlsx([
         ["题号", "测试问题", "评判标准"],

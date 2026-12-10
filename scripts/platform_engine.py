@@ -331,6 +331,13 @@ def create_task(payload):
         raise ValueError("cases.inline 或 cases.path 必须提供一个")
     if not isinstance(cases, list) or not cases:
         raise ValueError("cases 必须是非空数组")
+    case_roles = sorted({str(c.get("assistant_ref") or "").strip() for c in cases
+                         if isinstance(c, dict) and str(c.get("assistant_ref") or "").strip()})
+    if len(case_roles) > 1:
+        raise ValueError(
+            "一份测试集只能包含一个角色助手，发现多个：%s；请按助手拆成多份测试集"
+            % ", ".join(case_roles[:10]))
+    case_role = case_roles[0] if case_roles else ""
     _write(rd / "cases.json", cases)
 
     credential_summaries = []
@@ -359,6 +366,11 @@ def create_task(payload):
     if not assistant and msg and msg.get("body"):
         m = re.search(r'"assistantRef"\s*:\s*"([^"]+)"', msg["body"])
         assistant = m.group(1) if m else ""
+    if case_role and assistant and case_role != assistant:
+        raise ValueError("测试集角色助手（%s）与被测 cURL 中的角色（%s）不一致" % (case_role, assistant))
+    if case_role and not assistant:
+        assistant = case_role
+        payload.setdefault("target", {})["assistant_ref"] = case_role
 
     task = {
         "task_id": task_id,

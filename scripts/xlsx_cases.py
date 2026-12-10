@@ -27,6 +27,7 @@ _ALIASES = {
     "gold_verdict": ("gold_verdict", "goldverdict", "人工判定", "金标判定", "判定结果", "判定", "verdict"),
     "reference_reason": ("reference_reason", "referencereason", "判定依据", "判定理由", "reason"),
     "source": ("source", "来源", "用例来源"),
+    "assistant_ref": ("assistantref", "assistant_ref", "assistant", "目标助手", "角色助手", "角色", "助手"),
 }
 
 _CRITERIA_FIELDS = ("expected", "key_checks", "negative_criteria", "gold_verdict", "reference_reason")
@@ -173,6 +174,9 @@ def parse_xlsx_cases(data: bytes, filename: str = "") -> dict:
         orig = get("orig")
         if orig:
             case["orig"] = orig
+        assistant_ref = get("assistant_ref")
+        if assistant_ref:
+            case["assistant_ref"] = assistant_ref
         cases.append(case)
 
     if not cases:
@@ -182,6 +186,12 @@ def parse_xlsx_cases(data: bytes, filename: str = "") -> dict:
     duplicates = sorted({q for q in qids if qids.count(q) > 1})
     if duplicates:
         raise ValueError("用例编号重复: %s" % ", ".join(duplicates[:10]))
+
+    assistant_refs = sorted({c["assistant_ref"] for c in cases if c.get("assistant_ref")})
+    if len(assistant_refs) > 1:
+        raise ValueError(
+            "一份测试集只能包含一个角色助手，发现多个：%s；请按助手拆成多份测试集"
+            % ", ".join(assistant_refs[:10]))
 
     return {
         "cases": cases,
@@ -194,5 +204,6 @@ def parse_xlsx_cases(data: bytes, filename: str = "") -> dict:
             "table_criteria_count": sum(1 for c in cases if c["criteria_source"] == "table"),
             "no_criteria_count": sum(1 for c in cases if c["criteria_source"] == "none"),
             "categories": sorted({c["category"] for c in cases}),
+            "assistant_ref": assistant_refs[0] if assistant_refs else "",
         },
     }
