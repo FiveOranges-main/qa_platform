@@ -115,12 +115,18 @@
       <div id="stabilityBody" class="muted">加载中…</div>
     </div>
     <div class="card" id="manualReviewCard" style="display:none">
-      <div class="page-head" style="margin-bottom:8px"><h3 style="margin:0">人工判读</h3><div class="sp"></div><span id="manualReviewProgress" class="hint"></span></div>
-      <p class="hint">自动判读已关闭。请按题目的实际回答填写判定；保存全部题目后才可生成报告。</p>
-      <div id="manualReviewItems"></div>
-      <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
-        <button type="button" class="btn" id="manualReviewBtn" onclick="saveManualReview()">保存判读并生成报告</button>
-        <span class="hint" id="manualReviewMsg"></span>
+      <div class="page-head" style="margin-bottom:8px">
+        <h3 style="margin:0">人工判读</h3><div class="sp"></div>
+        <span id="manualReviewProgress" class="hint"></span>
+        <button type="button" class="btn ghost" id="manualReviewToggleBtn" onclick="toggleManualReview()">展开判读</button>
+      </div>
+      <div id="manualReviewIntro" class="hint">人工判读会覆盖对应题目的 AI 判定；全部判完后会重新生成报告并覆盖原报告。</div>
+      <div id="manualReviewBody" style="display:none;margin-top:10px">
+        <div id="manualReviewItems"></div>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
+          <button type="button" class="btn" id="manualReviewBtn" onclick="saveManualReview()">保存判读并生成报告</button>
+          <span class="hint" id="manualReviewMsg"></span>
+        </div>
       </div>
     </div>
     <div class="card" id="curlFixCard" style="display:none">

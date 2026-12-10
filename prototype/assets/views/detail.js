@@ -25,6 +25,13 @@ function renderRows(data){
 function tog(i){const e=document.getElementById('ex'+i);e.style.display=e.style.display==='none'?'table-row':'none'}
 function togAnswer(i){const e=document.getElementById('ans'+i),a=document.getElementById('ansArrow'+i);if(!e)return;e.style.display=e.style.display==='none'?'block':'none';if(a)a.textContent=e.style.display==='none'?'▸':'▾'}
 function setText(id,value){const e=document.getElementById(id);if(e)e.textContent=value||'—'}
+function toggleManualReview(force){
+  const body=document.getElementById('manualReviewBody'),btn=document.getElementById('manualReviewToggleBtn');
+  if(!body||!btn)return;
+  const open=force===undefined?body.style.display!=='block':Boolean(force);
+  body.style.display=open?'block':'none';
+  btn.textContent=open?'收起判读':'展开判读';
+}
 function renderManualReview(review){
   S.MANUAL_REVIEW=review||null;
   const card=document.getElementById('manualReviewCard'),itemsEl=document.getElementById('manualReviewItems');
@@ -32,6 +39,7 @@ function renderManualReview(review){
   if(!review||!review.items||!review.items.length){card.style.display='none';return}
   card.style.display=review.editable?'block':'none';
   if(!review.editable)return;
+  toggleManualReview(false);
   const done=review.items.filter(x=>x.manual||x.rejudged).length;
   setText('manualReviewProgress','已判读 '+done+' / '+review.items.length);
   const verdictOpts=(review.verdicts||[]).map(v=>`<option value="${esc(v.label)}">${esc(v.label)}</option>`).join('');
@@ -191,4 +199,4 @@ function closeTaskDetail(){
   document.getElementById('taskDrawer')?.classList.remove('on');
 }
 
-export {closeTaskDetail, collectManualReview, openTaskDetail, renderManualReview, renderRerunCompare, renderStability, renderRows, renderTaskDetail, saveManualReview, setText, tog, togAnswer};
+export {closeTaskDetail, collectManualReview, openTaskDetail, renderManualReview, renderRerunCompare, renderStability, renderRows, renderTaskDetail, saveManualReview, setText, tog, togAnswer, toggleManualReview};

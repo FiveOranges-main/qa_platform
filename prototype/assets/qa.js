@@ -1,6 +1,6 @@
 import { S } from './lib/state.js';
 import { go as coreGo, openTokenModal, closeTokenModal, saveApiToken, esc } from './lib/core.js';
-import { renderRows, tog, togAnswer, renderTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview } from './views/detail.js';
+import { renderRows, tog, togAnswer, renderTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview, toggleManualReview } from './views/detail.js';
 import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, rerunTask, cancelTask, saveTaskCurl, saveTaskSettings, openCurlParse, closeCurlParse, openReview, closeReview, submitReview, clearSelection, toggleSelectAll, toggleTaskSelection, setTaskFilter, batchAction } from './views/tasks.js';
 import { renderReports } from './views/reports.js';
 import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js';
@@ -76,7 +76,7 @@ Object.assign(window,{
   openReview,closeReview,submitReview,
   clearSelection,toggleSelectAll,toggleTaskSelection,setTaskFilter,batchAction,
   renderTaskDetail,openTaskDetail,closeTaskDetail,
-  renderManualReview,saveManualReview,
+  renderManualReview,saveManualReview,toggleManualReview,
   setWizardStep,setMode,uploadCasesFile,createTask,
   openNewProf,openProf,editProf,closeProf,deleteProf,syncProfMode,saveProf,esc,
   loginUser,logoutUser,createUser,setUserRole,resetUserPassword,deleteUser
