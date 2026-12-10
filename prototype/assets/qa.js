@@ -24,7 +24,28 @@ async function refreshLive(){
 }
 function startLiveRefresh(){if(S.REFRESH_TIMER)clearInterval(S.REFRESH_TIMER);S.REFRESH_TIMER=setInterval(refreshLive,15000)}
 function go(view){coreGo(view);if(view==='system')refreshSystem()}
-function renderTaskCenterFiltered(){renderTaskCenter(S.LAST_TASKS)}
+function renderTaskCenterFiltered(){
+  S.PAGE.tasks.page=1;
+  S.SELECTED_TASKS.clear();
+  renderTaskCenter(S.LAST_TASKS);
+}
+function setPagerPage(view,page){
+  const st=S.PAGE[view];if(!st)return;
+  st.page=Math.max(1,Number(page)||1);
+  if(view==='tasks')S.SELECTED_TASKS.clear();
+  if(view==='recent')renderRecent(S.LAST_TASKS);
+  else if(view==='tasks')renderTaskCenter(S.LAST_TASKS);
+  else if(view==='reports')renderReports(S.LAST_TASKS);
+}
+function setPagerSize(view,size){
+  const st=S.PAGE[view];if(!st)return;
+  st.size=Math.max(1,Number(size)||st.size);
+  st.page=1;
+  if(view==='tasks')S.SELECTED_TASKS.clear();
+  if(view==='recent')renderRecent(S.LAST_TASKS);
+  else if(view==='tasks')renderTaskCenter(S.LAST_TASKS);
+  else if(view==='reports')renderReports(S.LAST_TASKS);
+}
 async function boot(){
   try{
     const session=await api('/api/session');
@@ -68,7 +89,7 @@ function routeFromHash(){
 routeFromHash();
 
 Object.assign(window,{
-  boot,go,openTokenModal,closeTokenModal,saveApiToken,
+  boot,go,setPagerPage,setPagerSize,openTokenModal,closeTokenModal,saveApiToken,
   renderRows,tog,togAnswer,
   renderRecent,renderTaskCenter,renderTaskCenterFiltered,renderReports,renderProfileCards,renderSystem,refreshSystem,
   taskActions,confirmTask,resumeTask,rerunTask,cancelTask,

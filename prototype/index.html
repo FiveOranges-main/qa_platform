@@ -42,6 +42,7 @@
       <tr><td colspan="5" class="muted">加载中…</td></tr>
     </tbody></table></div>
     <div class="task-cards" id="dashCards"><div class="muted">加载中…</div></div>
+    <div class="pager" id="recentPager"></div>
   </div>
   <div class="card">
     <h3>快速开始</h3>
@@ -94,6 +95,7 @@
       <table class="task-table task-manage"><thead><tr><th class="task-check"><input type="checkbox" id="taskSelectAll" onchange="toggleSelectAll(this.checked)"></th><th>任务</th><th>状态</th><th>进度</th><th>结果</th><th>操作</th></tr></thead><tbody id="taskCenterRows"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody></table>
     </div>
     <div class="task-cards" id="taskCenterCards"><div class="muted">加载中…</div></div>
+    <div class="pager" id="taskPager"></div>
   </div>
   <div class="drawer-mask" id="taskDrawerMask" onclick="closeTaskDetail()"></div>
   <aside class="drawer" id="taskDrawer">
@@ -170,6 +172,7 @@
   <div class="card" id="reportList">
     <div class="muted">加载中…</div>
   </div>
+  <div class="pager" id="reportPager"></div>
 </section>
 
 <section class="view" id="v-profile">

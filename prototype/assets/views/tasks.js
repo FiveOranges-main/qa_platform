@@ -1,5 +1,6 @@
 import { S } from '../lib/state.js';
 import { esc, val, numVal, checked, api, stateBadge, stateLabel, setBusy, toast, statusBanner, taskStatusGroup, reportUrl, defaultDims } from '../lib/core.js';
+import { paginate, renderPager } from '../lib/pager.js';
 
 function taskActions(t){
   const id=esc(t.task_id),btns=[];
@@ -27,11 +28,20 @@ function taskActions(t){
   }
   return btns.join('');
 }
+function sortByCreated(list){
+  return [...(list||[])].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+}
 function renderRecent(tasks){
   const el=document.getElementById('recentRows');if(!el)return;
   S.TASKS=Object.fromEntries(tasks.map(t=>[t.task_id,t]));
   const visible=(tasks||[]).filter(t=>!t.deleted_at);
-  const list=visible.filter(t=>!t.archived_at).slice(0,6);
+  const recentPage=paginate(sortByCreated(visible.filter(t=>!t.archived_at)),S.PAGE.recent);
+  const list=recentPage.items;
+  const pagerEl=document.getElementById('recentPager');
+  if(pagerEl){
+    if(recentPage.totalPages>1)renderPager('recentPager',recentPage,{view:'recent',compact:true});
+    else pagerEl.innerHTML='';
+  }
   const empty='<div class="muted">暂无任务。<button class="btn" style="margin-left:8px" onclick="go(\'new\')">创建第一个任务</button></div>';
   el.innerHTML=list.map(t=>`<tr onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer">
     <td><div class="task-title">${esc(t.title)}</div>${taskMetaHtml(t)}</td>
@@ -187,9 +197,11 @@ function toggleTaskSelection(id,checked){
   if(checked)S.SELECTED_TASKS.add(id);else S.SELECTED_TASKS.delete(id);
   updateBatchBar();
 }
+function currentTaskPageItems(){
+  return paginate(sortByCreated(filteredTaskList()),S.PAGE.tasks).items;
+}
 function toggleSelectAll(checked){
-  const list=filteredTaskList();
-  list.forEach(t=>{if(checked)S.SELECTED_TASKS.add(t.task_id);else S.SELECTED_TASKS.delete(t.task_id)});
+  currentTaskPageItems().forEach(t=>{if(checked)S.SELECTED_TASKS.add(t.task_id);else S.SELECTED_TASKS.delete(t.task_id)});
   renderTaskCenter(S.LAST_TASKS);
 }
 function clearSelection(){S.SELECTED_TASKS.clear();renderTaskCenter(S.LAST_TASKS)}
@@ -210,7 +222,7 @@ function updateBatchBar(){
   };
   bar.querySelectorAll('button[data-action]').forEach(b=>{b.disabled=!can[b.dataset.action]});
   const all=document.getElementById('taskSelectAll');
-  if(all){const list=filteredTaskList();all.checked=list.length>0&&list.every(t=>S.SELECTED_TASKS.has(t.task_id))}
+  if(all){const list=currentTaskPageItems();all.checked=list.length>0&&list.every(t=>S.SELECTED_TASKS.has(t.task_id))}
 }
 function taskDeleteAction(t){
   const id=esc(t.task_id);
@@ -239,6 +251,8 @@ async function batchAction(action,ids){
 }
 function setTaskFilter(f){
   S.TASK_FILTER=f;
+  S.PAGE.tasks.page=1;
+  S.SELECTED_TASKS.clear();
   document.querySelectorAll('#taskFilterTabs button').forEach(b=>b.classList.toggle('on',b.dataset.filter===f));
   renderTaskCenter(S.LAST_TASKS);
 }
@@ -313,7 +327,9 @@ function renderTaskCenter(tasks){
     kpis[2].textContent=done.length;kpis[3].textContent=attention.length;
     kpis[4].textContent=done.length?pass+'%':'—';
   }
-  const list=filteredTaskList();
+  const taskPage=paginate(sortByCreated(filteredTaskList()),S.PAGE.tasks);
+  const list=taskPage.items;
+  renderPager('taskPager',taskPage,{view:'tasks',sizes:[10,20,50]});
   if(rows)rows.innerHTML=list.map(t=>`<tr class=" ${taskStatusGroup(t.state)==='attention'&&!t.archived_at&&!t.deleted_at?'task-row-attention':''}" onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer">
     <td class="task-check" onclick="event.stopPropagation()"><input type="checkbox" ${S.SELECTED_TASKS.has(t.task_id)?'checked':''} onchange="toggleTaskSelection('${esc(t.task_id)}',this.checked)"></td>
     <td><div class="task-title">${esc(t.title||t.task_id)}</div>${taskMetaHtml(t)}</td>
@@ -330,4 +346,4 @@ function renderTaskCenter(tasks){
   updateBatchBar();
 }
 
-export {batchAction, cancelTask, clearSelection, closeCurlParse, closeReview, confirmTask, filteredTaskList, openCurlParse, openReview, renderAttention, renderRecent, renderTaskCenter, rerunTask, resumeTask, saveTaskCurl, saveTaskSettings, setTaskFilter, submitReview, taskActions, taskDeleteAction, taskMetaHtml, taskProgressHtml, taskResultHtml, toggleSelectAll, toggleTaskSelection, updateBatchBar};
+export {batchAction, cancelTask, clearSelection, closeCurlParse, closeReview, confirmTask, currentTaskPageItems, filteredTaskList, openCurlParse, openReview, renderAttention, renderRecent, renderTaskCenter, rerunTask, resumeTask, saveTaskCurl, saveTaskSettings, setTaskFilter, submitReview, taskActions, taskDeleteAction, taskMetaHtml, taskProgressHtml, taskResultHtml, toggleSelectAll, toggleTaskSelection, updateBatchBar};

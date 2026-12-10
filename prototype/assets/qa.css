@@ -134,6 +134,15 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
 .filter-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 .filter-tabs button{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:999px;padding:6px 13px;font-size:12px;cursor:pointer}
 .filter-tabs button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.pager{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.pager-info{white-space:nowrap}
+.pager-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pager button{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:7px;padding:5px 9px;font-size:12px;cursor:pointer}
+.pager button:hover:not(:disabled){border-color:var(--blue);color:var(--blue)}
+.pager button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.pager button:disabled{opacity:.45;cursor:not-allowed}
+.pager select{width:auto;min-width:64px;padding:4px 7px;font-size:12px}
+.pager-gap{padding:0 2px;color:var(--hint)}
 .task-table{table-layout:fixed}
 .task-table:not(.task-manage) th:nth-child(1),.task-table:not(.task-manage) td:nth-child(1){width:30%}
 .task-table:not(.task-manage) th:nth-child(2),.task-table:not(.task-manage) td:nth-child(2){width:11%}
@@ -266,6 +275,9 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
   .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--panel);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));justify-content:space-around}
   .bottom-nav button{border:0;background:transparent;color:var(--muted);font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:60px;cursor:pointer}
   .bottom-nav button.on{color:var(--blue)}
+  .pager{justify-content:center}
+  .pager-actions{justify-content:center}
+  .pager button:not(:first-child):not(:last-child):not(.on){display:none}
   .bottom-nav .ic{font-size:17px}
   .mask{padding:0;place-items:stretch}
   .modal{border-radius:0;max-height:100vh;height:100vh;padding:20px 16px}

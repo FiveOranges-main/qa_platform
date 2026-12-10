@@ -14,6 +14,7 @@ MODULES = [
     "qa.js",
     "lib/state.js",
     "lib/core.js",
+    "lib/pager.js",
     "views/tasks.js",
     "views/detail.js",
     "views/reports.js",
@@ -40,6 +41,23 @@ def test_index_is_module_shell_without_seed_or_inline_code():
     assert 'id="apiToken"' not in html
     assert 'saveApiToken()' not in html
     assert not (ROOT / "prototype" / "index.template.html").exists()
+
+
+def test_lists_have_pagination_containers_and_state():
+    html = _read(INDEX)
+    state = _read(ASSETS / "lib" / "state.js")
+    pager = _read(ASSETS / "lib" / "pager.js")
+    qa = _read(ASSETS / "qa.js")
+    assert 'id="recentPager"' in html
+    assert 'id="taskPager"' in html
+    assert 'id="reportPager"' in html
+    for key in ("recent: {page:1, size:6}", "tasks: {page:1, size:20}",
+                "reports: {page:1, size:10}"):
+        assert key in state
+    assert "export function paginate" in pager
+    assert "export function renderPager" in pager
+    assert "function setPagerPage" in qa
+    assert "function setPagerSize" in qa
 
 
 def test_system_tables_are_independent_and_responsive():
