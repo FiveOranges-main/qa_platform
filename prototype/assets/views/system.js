@@ -7,6 +7,20 @@ function roleLabel(role){
   return ROLE_LABELS[role] || role || '—';
 }
 
+function detailText(detail){
+  if(!detail)return '—';
+  const parts=[];
+  for(const [key,value] of Object.entries(detail)){
+    if(value===undefined||value===null||value==='')continue;
+    if(key==='username')parts.push('用户 '+value);
+    else if(key==='ids')parts.push('任务 '+(Array.isArray(value)?value.length:0)+' 个');
+    else if(key==='action')parts.push('操作 '+value);
+    else if(key==='name')parts.push('名称 '+value);
+    else parts.push(key+'='+(typeof value==='object'?JSON.stringify(value):value));
+  }
+  return parts.join(' · ')||'—';
+}
+
 function renderAuth(auth){
   S.AUTH = auth || null;
   const user = (auth || {}).user || {};
@@ -29,22 +43,25 @@ function renderSystem(){
   }
   const auth=S.AUTH||{},user=auth.user||{};
   const users=(S.USERS||[]).map(u=>`<tr>
-    <td class="mono">${esc(u.username)}</td>
-    <td>${esc(roleLabel(u.role))}</td>
-    <td class="hint">${esc(u.created_at||'')}</td>
-    <td>
+    <td class="mono" data-label="用户名">${esc(u.username)}</td>
+    <td data-label="角色">${esc(roleLabel(u.role))}</td>
+    <td class="hint" data-label="创建时间">${esc(u.created_at||'')}</td>
+    <td data-label="调整角色">
       <select onchange="setUserRole('${esc(u.username)}',this.value)">
         ${Object.entries(ROLE_LABELS).map(([k,v])=>`<option value="${k}" ${k===u.role?'selected':''}>${v}</option>`).join('')}
       </select>
     </td>
-    <td><div class="action-cell">
+    <td data-label="操作"><div class="action-cell">
       <button class="btn ghost" onclick="resetUserPassword('${esc(u.username)}')">重置密码</button>
       <button class="btn ghost" onclick="deleteUser('${esc(u.username)}')">删除</button>
     </div></td></tr>`).join('')||'<tr><td colspan="5" class="muted">暂无用户，当前为本机匿名管理模式。</td></tr>';
   const audit=(S.AUDIT||[]).map(a=>`<tr>
-    <td class="mono">${esc(a.time)}</td><td>${esc(a.actor)}</td><td>${esc(roleLabel(a.role))}</td>
-    <td>${esc(a.method)} ${esc(a.path)}</td><td class="mono">${esc(a.status)}</td>
-    <td class="hint">${esc(JSON.stringify(a.detail||{}).slice(0,160))}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">暂无审计记录。</td></tr>';
+    <td class="mono" data-label="时间">${esc(a.time)}</td>
+    <td data-label="操作人">${esc(a.actor)}</td>
+    <td data-label="角色">${esc(roleLabel(a.role))}</td>
+    <td data-label="接口">${esc(a.method)} ${esc(a.path)}</td>
+    <td class="mono" data-label="状态">${esc(a.status)}</td>
+    <td data-label="摘要"><span class="audit-detail">${esc(detailText(a.detail))}</span></td></tr>`).join('')||'<tr><td colspan="6" class="muted">暂无审计记录。</td></tr>';
   body.innerHTML=`
     <div class="kpi-strip">
       <div class="kpi"><b>${esc(user.username||'本机')}</b><span>当前身份</span></div>
@@ -61,11 +78,11 @@ function renderSystem(){
         <select id="suRole">${Object.entries(ROLE_LABELS).map(([k,v])=>`<option value="${k}" ${k==='tester'?'selected':''}>${v}</option>`).join('')}</select>
         <button class="btn" onclick="createUser()">新增用户</button>
       </div>
-      <div class="task-table-wrap"><table class="task-table"><thead><tr><th>用户名</th><th>角色</th><th>创建时间</th><th>调整角色</th><th>操作</th></tr></thead><tbody>${users}</tbody></table></div>
+      <div class="system-table-wrap"><table class="system-table system-table-users"><thead><tr><th>用户名</th><th>角色</th><th>创建时间</th><th>调整角色</th><th>操作</th></tr></thead><tbody>${users}</tbody></table></div>
     </div>
     <div class="card">
       <div class="page-head"><h3 style="margin:0">操作审计</h3><div class="sp"></div><button class="btn ghost" onclick="refreshSystem()">刷新</button></div>
-      <div class="task-table-wrap"><table class="task-table"><thead><tr><th>时间</th><th>操作人</th><th>角色</th><th>接口</th><th>状态</th><th>摘要</th></tr></thead><tbody>${audit}</tbody></table></div>
+      <div class="system-table-wrap"><table class="system-table system-table-audit"><thead><tr><th>时间</th><th>操作人</th><th>角色</th><th>接口</th><th>状态</th><th>摘要</th></tr></thead><tbody>${audit}</tbody></table></div>
     </div>`;
 }
 

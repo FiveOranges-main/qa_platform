@@ -40,6 +40,15 @@ def test_index_is_module_shell_without_seed_or_inline_code():
     assert not (ROOT / "prototype" / "index.template.html").exists()
 
 
+def test_system_tables_are_independent_and_responsive():
+    css = _read(ASSETS / "qa.css")
+    system = _read(ASSETS / "views" / "system.js")
+    assert ".system-table-wrap" in css
+    assert "data-label" in system
+    assert "system-table-audit" in system
+    assert "system-table-users" in system
+
+
 def test_all_modules_exist():
     for name in MODULES:
         path = ASSETS / name
