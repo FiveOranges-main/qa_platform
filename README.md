@@ -80,6 +80,8 @@ Copy-Item config/platform.example.json config/platform.json
 | `QA_MODEL_API_URL` | 模型地址；支持基础地址（自动补 `/chat/completions`）或完整地址 |
 | `QA_MODEL_API_KEY` | 模型 API Key |
 | `QA_MODEL_NAME` | 模型名，默认 `deepseek-v4.1-flash` |
+| `QA_ADMIN_USER` | 首次启动时创建的管理员用户名（可选） |
+| `QA_ADMIN_PASSWORD` | 首次启动时创建的管理员密码（至少 8 位，可选） |
 | `QA_MODEL_VERSION` | 模型版本，可选 |
 | `QA_ASSISTANT_REF` | 被测助手标识，可选；也可从 cURL 解析 |
 | `QA_SERVER_HOST` | 服务监听地址，默认 `127.0.0.1` |
@@ -326,7 +328,16 @@ Excel 中若含评判标准列，平台会优先按表内标准判卷；五个�
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/api/health` | 健康检查 |
-| GET | `/api/bootstrap` | 前端启动数据：任务、判卷标准、模型状态和首屏用例 |
+| GET | `/api/session` | 当前会话、角色和权限 |
+| POST | `/api/login` | 用户登录，返回会话 token |
+| POST | `/api/logout` | 退出登录 |
+| GET | `/api/users` | 用户列表（管理员） |
+| POST | `/api/users/create` | 新增用户；首个用户强制为管理员 |
+| POST | `/api/users/<username>/role` | 调整用户角色（管理员） |
+| POST | `/api/users/<username>/password` | 重置用户密码（管理员） |
+| POST | `/api/users/<username>/delete` | 删除用户（管理员） |
+| GET | `/api/audit` | 查询操作审计（管理员） |
+| GET | `/api/bootstrap` | 前端启动数据：任务、判卷标准、模型状态、权限和首屏用例 |
 | POST | `/api/credentials/import` | 从 cURL 导入 Cookie/CSRF（仅内存） |
 | POST | `/api/cases/import` | 上传 Excel 并解析为标准 cases 数组 |
 | GET | `/api/credentials` | 查看已导入凭证的脱敏摘要 |

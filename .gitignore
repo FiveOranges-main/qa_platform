@@ -1,5 +1,8 @@
 config/local.env
+config/users.json
+config/users.json.tmp
 runs/.credentials.json
+runs/audit.jsonl
 __pycache__/
 *.py[cod]
 runs/*.sqlite3

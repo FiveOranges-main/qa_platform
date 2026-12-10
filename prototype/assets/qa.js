@@ -1,10 +1,11 @@
 import { S } from './lib/state.js';
-import { go, openTokenModal, closeTokenModal, saveApiToken, esc } from './lib/core.js';
+import { go as coreGo, openTokenModal, closeTokenModal, saveApiToken, esc } from './lib/core.js';
 import { renderRows, tog, togAnswer, renderTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview } from './views/detail.js';
 import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, rerunTask, cancelTask, saveTaskCurl, saveTaskSettings, openCurlParse, closeCurlParse, openReview, closeReview, submitReview, clearSelection, toggleSelectAll, toggleTaskSelection, setTaskFilter, batchAction } from './views/tasks.js';
 import { renderReports } from './views/reports.js';
 import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js';
 import { setWizardStep, setMode, uploadCasesFile, createTask } from './views/wizard.js';
+import { renderAuth, renderSystem, refreshSystem, loginUser, logoutUser, createUser, setUserRole, resetUserPassword, deleteUser } from './views/system.js';
 import { api } from './lib/core.js';
 
 async function refreshLive(){
@@ -21,9 +22,17 @@ async function refreshLive(){
   }catch(e){}finally{S.REFRESHING=false}
 }
 function startLiveRefresh(){if(S.REFRESH_TIMER)clearInterval(S.REFRESH_TIMER);S.REFRESH_TIMER=setInterval(refreshLive,15000)}
+function go(view){coreGo(view);if(view==='system')refreshSystem()}
 async function boot(){
   try{
+    const session=await api('/api/session');
+    S.AUTH=session;renderAuth(S.AUTH);
+    if(session.auth_mode==='required'){
+      openTokenModal();
+      return;
+    }
     const b=await api('/api/bootstrap');
+    S.AUTH=b.auth||S.AUTH;renderAuth(S.AUTH);
     S.LAST_TASKS=b.tasks||[];
     S.TASKS=Object.fromEntries(S.LAST_TASKS.map(t=>[t.task_id,t]));
     const model=b.model||{};
@@ -40,18 +49,21 @@ async function boot(){
       if((d.view_data||[]).length)renderRows(d.view_data);
     }
     setMode(document.getElementById('seg-exp').classList.contains('on')?'exp':'run');
+    if(location.hash.slice(1)==='system')refreshSystem();
     startLiveRefresh();
-  }catch(e){console.warn('后端未连接',e)}
+  }catch(e){
+    console.warn('后端未连接',e);
+  }
 }
 
 document.querySelectorAll('.nav a,.bottom-nav button').forEach(a=>a.onclick=()=>go(a.dataset.v));
 window.addEventListener('DOMContentLoaded',boot);
-if(['dash','tasks','report','profile','new'].includes(location.hash.slice(1)))go(location.hash.slice(1));
+if(['dash','tasks','report','profile','new','system'].includes(location.hash.slice(1)))go(location.hash.slice(1));
 
 Object.assign(window,{
   boot,go,openTokenModal,closeTokenModal,saveApiToken,
   renderRows,tog,togAnswer,
-  renderRecent,renderTaskCenter,renderReports,renderProfileCards,
+  renderRecent,renderTaskCenter,renderReports,renderProfileCards,renderSystem,refreshSystem,
   taskActions,confirmTask,resumeTask,rerunTask,cancelTask,
   saveTaskCurl,saveTaskSettings,openCurlParse,closeCurlParse,
   openReview,closeReview,submitReview,
@@ -59,5 +71,6 @@ Object.assign(window,{
   renderTaskDetail,openTaskDetail,closeTaskDetail,
   renderManualReview,saveManualReview,
   setWizardStep,setMode,uploadCasesFile,createTask,
-  openNewProf,openProf,editProf,closeProf,deleteProf,syncProfMode,saveProf,esc
+  openNewProf,openProf,editProf,closeProf,deleteProf,syncProfMode,saveProf,esc,
+  loginUser,logoutUser,createUser,setUserRole,resetUserPassword,deleteUser
 });

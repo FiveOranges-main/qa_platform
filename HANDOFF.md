@@ -632,6 +632,35 @@ assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
 - 新增 `GET /api/bootstrap`，启动时一次返回任务、判卷标准、模型状态和首屏用例
 - 保留原生 ES Module，不引入 npm 构建链
 
+### 6.31 用户权限与操作审计
+
+- 新增本地用户存储 `config/users.json`（已加入 `.gitignore`）
+- 密码使用 PBKDF2 + 随机 salt 哈希，不保存明文
+- 三个角色：
+  - `admin`：全部权限、用户管理、判卷标准删除、审计查看
+  - `tester`：创建/运行/续跑/重跑/人工判读等日常操作，不能管理用户或删除数据
+  - `viewer`：只读
+- 兼容原有共享 `api_token`，配置为 token 时仍视为管理员
+- 首次启动可通过 `QA_ADMIN_USER / QA_ADMIN_PASSWORD` 创建管理员
+- 未创建任何用户时保留“本机匿名管理员”模式，方便单机使用
+- 创建第一个本地用户后，匿名访问自动关闭，必须登录
+- 新增会话接口：
+  - `GET /api/session`
+  - `POST /api/login`
+  - `POST /api/logout`
+- 新增用户管理接口：
+  - `GET /api/users`
+  - `POST /api/users/create`
+  - `POST /api/users/<username>/role`
+  - `POST /api/users/<username>/password`
+  - `POST /api/users/<username>/delete`
+- 新增操作审计：
+  - 本地文件 `runs/audit.jsonl`（已加入 `.gitignore`）
+  - 自动记录 POST 操作的操作人、角色、接口、状态和时间
+  - 密码、token、cURL、base64 内容自动脱敏
+  - `GET /api/audit` 仅管理员可访问
+- 前端新增“权限与审计”视图，提供登录、用户管理、角色调整和审计查看
+
 ---
 
 ## 7. 验证记录
@@ -672,6 +701,7 @@ assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
 | 单一角色约束 | 多角色 Excel 拒绝、角色冲突拒绝、单角色通过均验证 |
 | 人工判读 | binary/score 保存、非法判定拦截、报告生成、界面保存均验证 |
 | 前端模块化 | 模块语法、导入解析、全局桥接、bootstrap、静态骨架均验证 |
+| 用户权限与审计 | 首用户管理员、角色校验、登录拦截、tester 权限、审计脱敏、界面登录登出均验证 |
 | 30 条基线任务 | cases/results/task 均为 30 条；平台重渲染报告成功 |
 | profile 版本索引 | `profiles/index.json` 正确记录 v1/v2 与引用数 |
 | `WAIT_CONFIRM` → cancel → resume | 状态流转通过；cancel 返回终止 PID 列表 |

@@ -5,6 +5,7 @@ export const S = {
   CREATING: false, CREATE_REQUEST_ID: '', CURRENT_TASK_ID: '',
   REVIEW_ITEMS: [], MANUAL_REVIEW: null,
   CASES_INLINE: [], CASES_SUMMARY: null,
+  AUTH: null, USERS: [], AUDIT: [],
   PROF: {
     binary: {name:'ontoqa-smoke-binary',version:'v1',scene:'ontoqa 金蝶数仓冒烟测试',
       principle:'先读题面定范围，只看回答该范围的部分；答了题面没问的不算缺陷。',

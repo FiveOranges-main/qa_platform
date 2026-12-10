@@ -6,18 +6,34 @@ import base64
 import json
 import mimetypes
 import os
+import secrets
 import subprocess
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import audit_store
 import credential_store
+import user_store
 from curl_credentials import extract_credentials, parse_curl_command, split_blocks
 from platform_config import load_config, project_root, run_dir
 from xlsx_cases import parse_xlsx_cases
 import platform_engine as engine
 import platform_store as store
+
+_SESSIONS = {}
+_SESSION_TTL = 12 * 3600
+_SESSION_LOCK = threading.RLock()
+
+
+def _clean_expired_sessions():
+    now = time.time()
+    with _SESSION_LOCK:
+        for token in [k for k, v in _SESSIONS.items() if v["expires"] <= now]:
+            _SESSIONS.pop(token, None)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -36,22 +52,72 @@ class Handler(BaseHTTPRequestHandler):
         allowed = self._server_cfg().get("allowed_origins") or []
         return origin if origin in allowed else None
 
-    def _authorized(self, query=""):
-        token = self._server_cfg().get("api_token")
-        if not token:
-            return True
+    def _provided_token(self, query=""):
         auth = self.headers.get("Authorization", "")
         provided = auth[7:].strip() if auth.startswith("Bearer ") else ""
         if not provided:
+            provided = str(self.headers.get("X-Session-Token") or "").strip()
+        if not provided:
             provided = (parse_qs(query).get("token") or [""])[0]
-        return provided == token
+        return provided
+
+    def _session_user(self, token):
+        if not token:
+            return None
+        _clean_expired_sessions()
+        with _SESSION_LOCK:
+            item = _SESSIONS.get(token)
+            if not item or item["expires"] <= time.time():
+                return None
+            fresh = user_store.get_user(item["username"])
+            if not fresh:
+                return None
+            return {"username": item["username"], "role": fresh.get("role", "viewer"),
+                    "source": "session", "token": token}
+
+    def _actor(self, query=""):
+        token = self._provided_token(query)
+        api_token = self._server_cfg().get("api_token")
+        if api_token and token == api_token:
+            return {"username": "api-token", "name": "API Token", "role": "admin",
+                    "source": "api_token"}
+        user = self._session_user(token)
+        if user:
+            return user
+        if not api_token and not user_store.has_users():
+            return {"username": "local", "name": "本机用户", "role": "admin",
+                    "source": "local"}
+        return None
+
+    def _authorized(self, query=""):
+        return self._actor(query) is not None
 
     def _require_auth(self, path, query=""):
-        if path in ("/api/health", "/health"):
+        if path in ("/api/health", "/health", "/api/login", "/api/session", "/session"):
             return True
         if path in ("/", "/prototype", "/prototype/index.html") or path.startswith(("/assets/", "/prototype/")):
             return True
-        return self._authorized(query)
+        self.actor = self._actor(query)
+        return self.actor is not None
+
+    def _allowed_write(self, path, body):
+        if path in ("/api/login", "/api/logout"):
+            return True
+        role = (getattr(self, "actor", None) or {}).get("role")
+        if role == "admin":
+            return True
+        if role != "tester":
+            return False
+        if path in ("/api/credentials/import", "/api/curl/parse"):
+            return True
+        if path in ("/api/tasks", "/tasks", "/api/cases/import", "/cases/import"):
+            return True
+        if path in ("/api/tasks/batch", "/tasks/batch"):
+            action = str((body or {}).get("action") or "")
+            return action in ("cancel", "resume", "rerun")
+        if path.startswith("/api/tasks/"):
+            return True
+        return False
 
     def _send(self, code, body, content_type="application/json; charset=utf-8", headers=None):
         if isinstance(body, (dict, list)):
@@ -73,7 +139,32 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _json(self, code, obj):
+        meta = getattr(self, "_audit_meta", None)
+        if meta and meta.get("method") == "POST":
+            try:
+                audit_store.append(meta.get("path", ""), meta.get("method", ""),
+                                   getattr(self, "actor", None), code,
+                                   meta.get("body") or {}, obj)
+            except Exception:
+                pass
         self._send(code, obj)
+
+    def _auth_info(self, query=""):
+        actor = self._actor(query)
+        auth_mode = "api_token" if (actor or {}).get("source") == "api_token" else (
+            "session" if (actor or {}).get("source") == "session" else
+            "local" if (actor or {}).get("source") == "local" else "required")
+        role = (actor or {}).get("role") or "anonymous"
+        return {
+            "user": actor,
+            "auth_mode": auth_mode,
+            "users_exist": user_store.has_users(),
+            "permissions": {
+                "read": role in ("admin", "tester", "viewer") or auth_mode == "local",
+                "write": role in ("admin", "tester"),
+                "admin": role == "admin",
+            },
+        }
 
     def _body(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -102,7 +193,19 @@ class Handler(BaseHTTPRequestHandler):
                     "model_name": model.get("name", ""),
                 })
             if path in ("/api/bootstrap", "/bootstrap"):
-                return self._json(200, engine.bootstrap_view())
+                data = engine.bootstrap_view()
+                data["auth"] = self._auth_info(parts.query)
+                return self._json(200, data)
+            if path in ("/api/session", "/session"):
+                return self._json(200, self._auth_info(parts.query))
+            if path in ("/api/users", "/users"):
+                if not (getattr(self, "actor", None) or {}).get("role") == "admin":
+                    return self._json(403, {"error": "需要管理员权限"})
+                return self._json(200, user_store.list_users())
+            if path in ("/api/audit", "/audit"):
+                if not (getattr(self, "actor", None) or {}).get("role") == "admin":
+                    return self._json(403, {"error": "需要管理员权限"})
+                return self._json(200, audit_store.read(parse_qs(parts.query).get("limit", ["200"])[0]))
             if path in ("/api/tasks", "/tasks"):
                 return self._json(200, engine.list_views())
             if path in ("/api/profiles", "/profiles"):
@@ -158,10 +261,50 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         parts = urlsplit(self.path)
         path = unquote(parts.path).rstrip("/") or "/"
+        self._audit_meta = {"method": "POST", "path": path, "body": {}}
         try:
             if not self._require_auth(path, parts.query):
                 return self._json(401, {"error": "unauthorized"})
             body = self._body()
+            self._audit_meta["body"] = body
+            if not self._allowed_write(path, body):
+                return self._json(403, {"error": "当前角色没有此操作权限"})
+            if path in ("/api/login", "/login"):
+                username = str(body.get("username") or "").strip()
+                user = user_store.verify_user(username, body.get("password", ""))
+                if not user:
+                    return self._json(401, {"error": "用户名或密码错误"})
+                _clean_expired_sessions()
+                token = secrets.token_urlsafe(32)
+                with _SESSION_LOCK:
+                    _SESSIONS[token] = {"username": username, "role": user["role"],
+                                        "expires": time.time() + _SESSION_TTL}
+                self.actor = {"username": username, "role": user["role"], "source": "session"}
+                return self._json(200, {"token": token, "user": user})
+            if path in ("/api/logout", "/logout"):
+                token = self._provided_token(parts.query)
+                with _SESSION_LOCK:
+                    _SESSIONS.pop(token, None)
+                return self._json(200, {"logged_out": True})
+            if path in ("/api/users/create", "/users/create"):
+                if (getattr(self, "actor", None) or {}).get("role") != "admin":
+                    return self._json(403, {"error": "需要管理员权限"})
+                return self._json(201, user_store.create_user(
+                    body.get("username"), body.get("password"), body.get("role") or "tester"))
+            if path.startswith("/api/users/") or path.startswith("/users/"):
+                if (getattr(self, "actor", None) or {}).get("role") != "admin":
+                    return self._json(403, {"error": "需要管理员权限"})
+                prefix = "/api/users/" if path.startswith("/api/users/") else "/users/"
+                tail = path[len(prefix):].split("/")
+                username = tail[0] if tail else ""
+                action = tail[1] if len(tail) > 1 else ""
+                if action == "role":
+                    return self._json(200, user_store.set_role(username, body.get("role")))
+                if action == "password":
+                    return self._json(200, user_store.set_password(username, body.get("password")))
+                if action == "delete":
+                    return self._json(200, user_store.delete_user(username))
+                return self._json(404, {"error": "unknown user action"})
             if path in ("/api/credentials/import", "/credentials/import"):
                 parsed = extract_credentials(body.get("curl_text", ""))
                 summary = credential_store.put(
@@ -277,6 +420,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    user_store.bootstrap_from_env()
     cfg = load_config()["server"]
     httpd = ThreadingHTTPServer((cfg["host"], int(cfg["port"])), Handler)
     print("QA Platform 已启动: http://%s:%s/" % (cfg["host"], cfg["port"]))

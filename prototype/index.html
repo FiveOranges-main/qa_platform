@@ -6,8 +6,9 @@
   <div class="logo">Q</div><div class="brand">QA Platform</div><span class="tag">测试工作台</span>
   <div class="sp"></div>
   <div class="top-actions">
-    <button class="icon-btn" type="button" onclick="openTokenModal()">访问令牌</button>
-    <div class="avatar" title="账号与设置" onclick="openTokenModal()">QA</div>
+    <span class="hint" id="currentUser">本机用户</span>
+    <button class="icon-btn" type="button" onclick="openTokenModal()">账号与权限</button>
+    <div class="avatar" title="账号与权限" onclick="openTokenModal()">QA</div>
   </div>
 </div>
 <div class="wrap">
@@ -22,6 +23,7 @@
   <nav class="nav">
     <a data-v="profile"><span class="ic">◇</span>判卷标准</a>
     <a data-v="new"><span class="ic">＋</span>新建任务</a>
+    <a data-v="system"><span class="ic">⚙</span>权限与审计</a>
   </nav>
 </aside>
 <main class="main">
@@ -171,6 +173,11 @@
   </div>
 </section>
 
+<section class="view" id="v-system">
+  <div class="head"><div><h1>权限与审计</h1><p class="sub">管理本地用户、角色和关键操作审计</p></div></div>
+  <div id="systemBody"><div class="muted">加载中…</div></div>
+</section>
+
 <div class="mask" id="profMask">
   <div class="modal">
     <span class="x" onclick="closeProf()">×</span>
@@ -214,11 +221,21 @@
 <div class="mask" id="tokenMask">
   <div class="modal">
     <span class="x" onclick="closeTokenModal()">×</span>
-    <h3>访问令牌（可选）</h3>
-    <div class="hint">本机访问需要时使用；一般无需填写。令牌只保存在当前浏览器。</div>
-    <div class="fld" style="margin-top:14px"><label>API Token</label><input id="apiToken" type="password" placeholder="一般无需填写"></div>
-    <div style="display:flex;gap:10px;align-items:center">
-      <button class="btn" onclick="saveApiToken()">保存</button>
+    <h3>账号与权限</h3>
+    <div class="hint">未创建用户时为本机管理模式。创建用户后需登录；会话只保存在当前浏览器。</div>
+    <div class="form-grid" style="margin-top:14px">
+      <div class="fld"><label>用户名</label><input id="loginUser" autocomplete="username"></div>
+      <div class="fld"><label>密码</label><input id="loginPass" type="password" autocomplete="current-password"></div>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
+      <button class="btn" id="loginBtn" onclick="loginUser()">登录</button>
+      <button class="btn ghost" id="loginLogoutBtn" onclick="logoutUser()" style="display:none">退出登录</button>
+      <span class="hint" id="loginMsg">管理员可在“权限与审计”中创建用户。</span>
+    </div>
+    <div class="note" style="margin-top:14px">兼容旧方式：若服务端配置了共享 API Token，也可在下面填写。</div>
+    <div class="fld" style="margin-top:8px"><label>API Token（可选）</label><input id="apiToken" type="password" placeholder="一般无需填写"></div>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
+      <button class="btn ghost" onclick="saveApiToken()">保存 API Token</button>
       <button class="btn ghost" onclick="closeTokenModal()">取消</button>
     </div>
   </div>

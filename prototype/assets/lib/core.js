@@ -19,13 +19,17 @@ function parseJson(text,fallback){try{return JSON.parse(text||'{}')}catch(e){ret
 function numVal(id,def){const e=document.getElementById(id);const n=e?parseInt(e.value,10):NaN;return Number.isFinite(n)?n:def}
 function checked(id,def){const e=document.getElementById(id);return e?e.checked:def}
 function getApiToken(){try{return localStorage.getItem('qa_api_token')||''}catch(e){return ''}}
+function getSessionToken(){try{return localStorage.getItem('qa_session_token')||''}catch(e){return ''}}
+function getAuthToken(){return getSessionToken()||getApiToken()}
 function saveApiToken(){
   try{localStorage.setItem('qa_api_token',document.getElementById('apiToken').value.trim())}catch(e){}
   closeTokenModal();
   boot();
 }
+function canWrite(){return Boolean((S.AUTH&&S.AUTH.permissions&&S.AUTH.permissions.write)||S.AUTH&&S.AUTH.auth_mode==='local')}
+function isAdmin(){return Boolean((S.AUTH&&S.AUTH.permissions&&S.AUTH.permissions.admin)||S.AUTH&&S.AUTH.auth_mode==='local')}
 function reportUrl(taskId,download){
-  const t=getApiToken();
+  const t=getAuthToken();
   const q=[];
   if(download)q.push('download=1');
   if(t)q.push('token='+encodeURIComponent(t));
@@ -34,10 +38,10 @@ function reportUrl(taskId,download){
 async function api(path,opts){
   const o=opts||{};
   const headers=Object.assign({'Content-Type':'application/json'},o.headers||{});
-  const token=getApiToken();
+  const token=getAuthToken();
   if(token)headers.Authorization='Bearer '+token;
   const r=await fetch(path,Object.assign({},o,{headers:headers}));
-  if(r.status===401)throw new Error('API Token 无效或未填写');
+  if(r.status===401)throw new Error('请先登录，或检查 API Token');
   const j=await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(j.error||('HTTP '+r.status));
   return j;
@@ -88,4 +92,4 @@ function taskStatusGroup(s){
   return 'running';
 }
 
-export {api, checked, closeTokenModal, defaultDims, esc, getApiToken, go, modeLabel, numVal, openTokenModal, parseJson, reportUrl, saveApiToken, setBusy, stateBadge, stateClass, stateLabel, statusBanner, taskStatusGroup, toast, val, verdictClass};
+export {api, canWrite, checked, closeTokenModal, defaultDims, esc, getApiToken, getAuthToken, getSessionToken, go, isAdmin, modeLabel, numVal, openTokenModal, parseJson, reportUrl, saveApiToken, setBusy, stateBadge, stateClass, stateLabel, statusBanner, taskStatusGroup, toast, val, verdictClass};

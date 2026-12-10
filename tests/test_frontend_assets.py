@@ -19,6 +19,7 @@ MODULES = [
     "views/reports.js",
     "views/profiles.js",
     "views/wizard.js",
+    "views/system.js",
 ]
 
 
@@ -34,6 +35,8 @@ def test_index_is_module_shell_without_seed_or_inline_code():
     assert '<script>' not in html
     assert '<script type="module" src="/prototype/assets/qa.js"></script>' in html
     assert '<link rel="stylesheet" href="/prototype/assets/qa.css">' in html
+    assert 'id="v-system"' in html
+    assert 'id="loginUser"' in html
     assert not (ROOT / "prototype" / "index.template.html").exists()
 
 
@@ -62,6 +65,7 @@ def test_inline_handlers_are_exposed_to_window():
         "boot", "go", "openTokenModal", "saveApiToken", "renderRows",
         "renderTaskCenter", "batchAction", "openTaskDetail", "saveManualReview",
         "setMode", "createTask", "saveProf", "deleteProf", "esc",
+        "loginUser", "logoutUser", "createUser", "setUserRole", "refreshSystem",
     }
     assert required <= names
 
