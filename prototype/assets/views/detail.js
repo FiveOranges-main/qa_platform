@@ -104,6 +104,39 @@ function renderRerunCompare(cmp){
     +'<div class="change-summary"><span class="good"><b>'+esc(s.improved||0)+'</b>改善</span><span class="bad"><b>'+esc(s.regressed||0)+'</b>退化</span><span><b>'+esc(s.unchanged||0)+'</b>无变化</span><span><b>'+esc(s.total||0)+'</b>总题数</span></div>'
     +(changed.length?`<table><thead><tr><th>题号</th><th>上轮${metric}</th><th>本轮${metric}</th><th>变化</th><th>结论</th></tr></thead><tbody>${changed.map(x=>`<tr><td class="mono">${esc(x.qid)}</td><td>${esc(x.previous)}</td><td>${esc(x.current)}</td><td>${esc(x.delta||'—')}</td><td><span class="badge ${x.change==='改善'||x.change==='提升'?'b-pass':'b-fail'}">${esc(x.change)}</span></td></tr>`).join('')}</tbody></table>`:'<div class="muted">本轮与上一轮判定结果无变化。</div>');
 }
+function renderStability(data){
+  const el=document.getElementById('stabilityBody');if(!el)return;
+  data=data||{};
+  const items=data.items||[],s=data.summary||{};
+  if(!items.length){
+    el.innerHTML='<div class="muted">暂无题目结果。</div>';
+    return;
+  }
+  const rounds=(data.rounds||[]).length;
+  if(rounds<2){
+    el.innerHTML='<div class="muted">当前只有 1 轮结果。重跑任务后，这里会按多轮记录分析失败题是否稳定、偶发、已恢复或回归。</div>';
+    return;
+  }
+  const risky=items.filter(x=>['稳定失败','高频失败','偶发失败','回归'].includes(x.trend));
+  const cls=trend=>trend==='回归'||trend==='稳定失败'||trend==='高频失败'?'b-fail':(
+    trend==='已恢复'||trend==='稳定通过'?'b-pass':'b-wait');
+  el.innerHTML='<div class="hint">基于最近 '+esc(rounds)+' 轮结果分析'+(data.metric?(' · 指标：'+esc(data.metric)):'')+'。稳定失败和回归题应优先处理。</div>'
+    +'<div class="change-summary">'
+    +'<span class="bad"><b>'+esc(s.stable_fail||0)+'</b>稳定失败</span>'
+    +'<span class="bad"><b>'+esc(s.high_freq||0)+'</b>高频失败</span>'
+    +'<span><b>'+esc(s.occasional||0)+'</b>偶发失败</span>'
+    +'<span><b>'+esc(s.recovered||0)+'</b>已恢复</span>'
+    +'<span class="bad"><b>'+esc(s.regression||0)+'</b>回归</span>'
+    +'<span class="good"><b>'+esc(s.stable_pass||0)+'</b>稳定通过</span></div>'
+    +(risky.length?`<table><thead><tr><th>题号</th><th>趋势</th><th>失败率</th><th>连续失败</th><th>最近结果</th><th>多轮轨迹</th></tr></thead><tbody>${risky.map(x=>`<tr>
+      <td class="mono">${esc(x.qid)}</td>
+      <td><span class="badge ${cls(x.trend)}">${esc(x.trend)}</span></td>
+      <td>${esc(x.failure_rate)}%</td>
+      <td>${esc(x.consecutive_failures||0)}</td>
+      <td>${esc((x.history||[]).slice(-1)[0]?.value||'—')}</td>
+      <td class="hint">${esc((x.values||[]).join(' → '))}</td></tr>`).join('')}</tbody></table>`
+      :'<div class="muted">当前没有需要重点关注的失败题。</div>');
+}
 function renderTaskDetail(d){
   const t=d.task||{};const detail=d.detail||{};
   setText('tdTaskTitle',t.title||t.task_id);
@@ -121,6 +154,7 @@ function renderTaskDetail(d){
       +'<div class="next-action"><b>下一步：</b>'+esc(info.next||'')+'</div>';
   }
   renderRerunCompare(d.rerun_compare);
+  renderStability(d.stability_compare);
   renderManualReview(d.manual_review);
   const fix=document.getElementById('curlFixCard');
   if(fix)fix.style.display=(['PAUSED','FAILED'].includes(t.state)&&/Cookie|登录态/i.test(detail.error||t.error||''))?'block':'none';
@@ -157,4 +191,4 @@ function closeTaskDetail(){
   document.getElementById('taskDrawer')?.classList.remove('on');
 }
 
-export {closeTaskDetail, collectManualReview, openTaskDetail, renderManualReview, renderRerunCompare, renderRows, renderTaskDetail, saveManualReview, setText, tog, togAnswer};
+export {closeTaskDetail, collectManualReview, openTaskDetail, renderManualReview, renderRerunCompare, renderStability, renderRows, renderTaskDetail, saveManualReview, setText, tog, togAnswer};

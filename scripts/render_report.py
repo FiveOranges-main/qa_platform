@@ -515,6 +515,35 @@ def _append_extras(out, run_dir, task, cases, results):
         html += '</div>'
         out.append(html)
 
+    stability = _read_json(Path(run_dir) / "stability_compare.json", None)
+    if stability and isinstance(stability.get("items"), list):
+        summary = stability.get("summary") or {}
+        rounds = len(stability.get("rounds") or [])
+        metric = str(stability.get("metric") or "")
+        html = ('<div class=card><h3>失败题稳定性分析</h3>'
+                '<p class=muted>基于最近 %s 轮结果分析失败题是否稳定、偶发、已恢复或回归。'
+                '稳定失败和回归题应优先处理。</p>' % esc(rounds))
+        if rounds >= 2:
+            html += ('<p><b>稳定失败 %s</b> · <b>高频失败 %s</b> · <b>偶发失败 %s</b> · '
+                     '<b>已恢复 %s</b> · <b>回归 %s</b> · <b>稳定通过 %s</b></p>'
+                     % (esc(summary.get("stable_fail", 0)), esc(summary.get("high_freq", 0)),
+                        esc(summary.get("occasional", 0)), esc(summary.get("recovered", 0)),
+                        esc(summary.get("regression", 0)), esc(summary.get("stable_pass", 0))))
+            risky = [x for x in stability["items"]
+                     if x.get("trend") in ("稳定失败", "高频失败", "偶发失败", "回归")]
+            rows = [[x.get("qid", ""), x.get("trend", ""),
+                     "%s%%" % x.get("failure_rate", 0), x.get("consecutive_failures", 0),
+                     " → ".join(str(v) for v in x.get("values", []))]
+                    for x in risky]
+            if rows:
+                html += _inline_table(["题号", "趋势", "失败率", "连续失败", "多轮轨迹"], rows)
+            else:
+                html += '<p class=muted>当前没有需要重点关注的失败题。</p>'
+        else:
+            html += '<p class=muted>当前只有 1 轮结果，重跑后即可生成稳定性分析。</p>'
+        html += '</div>'
+        out.append(html)
+
     baseline = _read_json(Path(run_dir) / "baseline_compare.json", None)
     if baseline and isinstance(baseline.get("items"), list):
         rows = [[x.get("qid", ""), x.get("previous", ""), x.get("current", ""), x.get("change", "")]

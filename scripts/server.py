@@ -236,6 +236,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, engine.view_data(task_id))
                 elif what == "manual-review":
                     return self._json(200, engine.manual_review_view(task_id))
+                elif what == "stability":
+                    rd = run_dir(task_id)
+                    data = engine._read(rd / "stability_compare.json", {})
+                    if not data:
+                        data = engine._build_stability(
+                            rd, engine._read(rd / "task.json", {}),
+                            engine._read(rd / "cases.json", []) or [],
+                            engine._read(rd / "results.json", {}) or {})
+                    return self._json(200, data)
                 else:
                     return self._json(404, {"error": "unknown task resource"})
                 return self._json(200, json.loads(data.read_text(encoding="utf-8")) if data.exists() else {})

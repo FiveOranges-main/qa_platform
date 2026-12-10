@@ -953,6 +953,119 @@ def _build_rerun_compare(rd, task, cases, results):
     }
 
 
+def _pass_line(task):
+    try:
+        profile, _, _ = load_profile(task.get("profile", ""))
+        return float((profile.get("thresholds") or {}).get("pass", 85))
+    except Exception:
+        return 85.0
+
+
+def _failure_of(value, task):
+    if profile_mode(task) == "binary":
+        return str(value) in ("不通过", "未采集", "fail", "not_collected")
+    try:
+        return _num(value) < _pass_line(task)
+    except Exception:
+        return True
+
+
+def _build_stability(rd, task, cases, results):
+    """基于重跑快照和当前结果统计失败题稳定性。"""
+    rounds = []
+    history_dir = rd / "history"
+    if history_dir.is_dir():
+        for path in sorted([p for p in history_dir.iterdir() if p.is_dir()],
+                           key=lambda p: p.name):
+            meta = _read(path / "run_meta.json", {}) or {}
+            round_task = _read(path / "task.json", task) or task
+            rounds.append({
+                "source": "history/%s" % path.name,
+                "run_at": meta.get("run_at") or path.name,
+                "trigger": meta.get("trigger") or "history",
+                "task": round_task,
+                "results": _read(path / "results.json", {}) or {},
+            })
+    rounds.append({
+        "source": "current",
+        "run_at": "本轮",
+        "trigger": "current",
+        "task": task,
+        "results": results or {},
+    })
+
+    items, summary = [], {
+        "stable_fail": 0, "high_freq": 0, "occasional": 0,
+        "recovered": 0, "regression": 0, "stable_pass": 0,
+        "insufficient": 0,
+    }
+    for c in cases or []:
+        qid = c.get("qid")
+        values = []
+        for item in rounds:
+            result = (item["results"] or {}).get(qid)
+            if not isinstance(result, dict):
+                continue
+            value = _verdict_of(result, item["task"])
+            values.append({"run_at": item.get("run_at") or "",
+                           "source": item.get("source") or "",
+                           "value": value,
+                           "failed": _failure_of(value, item["task"])})
+        total = len(values)
+        if not total:
+            continue
+        failed = sum(1 for v in values if v["failed"])
+        consecutive = 0
+        for value in reversed(values):
+            if not value["failed"]:
+                break
+            consecutive += 1
+        current = values[-1]
+        previous = values[-2] if total >= 2 else None
+        if total < 2:
+            trend = "样本不足"
+            summary["insufficient"] += 1
+        elif previous and current["failed"] and not previous["failed"]:
+            trend = "回归"
+            summary["regression"] += 1
+        elif previous and not current["failed"] and previous["failed"]:
+            trend = "已恢复"
+            summary["recovered"] += 1
+        elif failed == total:
+            trend = "稳定失败"
+            summary["stable_fail"] += 1
+        elif failed == 0:
+            trend = "稳定通过"
+            summary["stable_pass"] += 1
+        elif failed / total >= 0.6:
+            trend = "高频失败"
+            summary["high_freq"] += 1
+        else:
+            trend = "偶发失败"
+            summary["occasional"] += 1
+        display_values = [v["value"] for v in values]
+        items.append({
+            "qid": qid, "prompt": c.get("prompt", ""),
+            "category": c.get("category", ""),
+            "values": display_values,
+            "history": values,
+            "rounds": total,
+            "failed": failed,
+            "failure_rate": round(failed / total * 100, 1),
+            "consecutive_failures": consecutive,
+            "current_failed": current["failed"],
+            "trend": trend,
+        })
+    return {
+        "metric": "分数" if profile_mode(task) == "score" else "判定",
+        "pass_line": _pass_line(task) if profile_mode(task) == "score" else "",
+        "rounds": [{"source": r["source"], "run_at": r["run_at"],
+                    "trigger": r["trigger"]} for r in rounds],
+        "summary": summary,
+        "items": items,
+    }
+
+
 def _render_report_artifacts(task_id, rd, payload):
     """渲染报告并生成基线/重跑对比区块；供自动流程和人工判读共用。"""
     p = _script(str(Path(__file__).with_name("render_report.py")),
@@ -978,6 +1091,7 @@ def _render_report_artifacts(task_id, rd, payload):
         store.save_baseline(task_id, qid, {"value": current})
     _write(rd / "baseline_compare.json", {"items": items})
     _write(rd / "rerun_compare.json", _build_rerun_compare(rd, task, cases, results))
+    _write(rd / "stability_compare.json", _build_stability(rd, task, cases, results))
     # diff 追加到报告：重渲染一次，使新增区块进入 HTML
     p = _script(str(Path(__file__).with_name("render_report.py")),
                 ["--task", rd / "task.json", "--out", rd / "report.html"],
@@ -1269,6 +1383,9 @@ def get_task_view(task_id):
         "view_data": view_data(task_id),
         "manual_review": manual_review_view(task_id),
         "rerun_compare": _read(rd / "rerun_compare.json", {}),
+        "stability_compare": _read(rd / "stability_compare.json", {}) or _build_stability(
+            rd, _read(rd / "task.json", {}), _read(rd / "cases.json", []) or [],
+            _read(rd / "results.json", {}) or {}),
         "report_url": "/tasks/%s/report" % task_id,
     }
 
