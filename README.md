@@ -326,6 +326,7 @@ Excel 中若含评判标准列，平台会优先按表内标准判卷；五个�
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/api/health` | 健康检查 |
+| GET | `/api/bootstrap` | 前端启动数据：任务、判卷标准、模型状态和首屏用例 |
 | POST | `/api/credentials/import` | 从 cURL 导入 Cookie/CSRF（仅内存） |
 | POST | `/api/cases/import` | 上传 Excel 并解析为标准 cases 数组 |
 | GET | `/api/credentials` | 查看已导入凭证的脱敏摘要 |
@@ -581,8 +582,19 @@ PAUSED 已暂停 / FAILED 失败 / CANCELLED 已取消
 │   ├── ontoqa-smoke-binary.json / .yaml
 │   └── customer-faq-v5.json / .yaml
 ├── prototype/
-│   ├── index.html
-│   └── index.template.html
+│   ├── index.html                  # HTML 骨架
+│   └── assets/
+│       ├── qa.css                  # 平台样式
+│       ├── qa.js                   # 入口、路由、全局函数桥接
+│       ├── lib/
+│       │   ├── state.js            # 共享状态
+│       │   └── core.js             # api/token/通用格式化/状态文案
+│       └── views/
+│           ├── tasks.js            # 总览任务卡、任务中心、批量操作
+│           ├── detail.js           # 详情抽屉、用例表、人工判读
+│           ├── reports.js          # 报告中心
+│           ├── profiles.js         # 判卷标准
+│           └── wizard.js           # 新建任务向导
 ├── runs/
 │   ├── platform.sqlite3
 │   └── <task_id>/

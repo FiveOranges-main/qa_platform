@@ -616,6 +616,22 @@ assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
 - 人工判读结果写入 `results.json`，标记 `manual_reviewed / rejudged / judge_source=manual`
 - 低于通过线的 score 结果必须填写扣分点
 
+### 6.30 前端模块化
+
+- 删除 `prototype/index.template.html`，不再由服务端注入 `__DATA__`
+- `prototype/index.html` 只保留 HTML 骨架，引用外部 CSS 和 ES Module
+- 样式抽到 `prototype/assets/qa.css`
+- 入口 `prototype/assets/qa.js` 负责路由、启动和 window 全局函数桥接
+- `assets/lib/state.js` 保存共享状态，`assets/lib/core.js` 保存公共能力
+- `assets/views/` 按视图拆分：
+  - `tasks.js`：总览任务卡、任务中心、批量操作
+  - `detail.js`：详情抽屉、用例表、人工判读
+  - `reports.js`：报告中心
+  - `profiles.js`：判卷标准
+  - `wizard.js`：新建任务向导
+- 新增 `GET /api/bootstrap`，启动时一次返回任务、判卷标准、模型状态和首屏用例
+- 保留原生 ES Module，不引入 npm 构建链
+
 ---
 
 ## 7. 验证记录
@@ -655,6 +671,7 @@ assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
 | 重跑变化 | 快照、逐题判定/分数变化、报告区块均验证 |
 | 单一角色约束 | 多角色 Excel 拒绝、角色冲突拒绝、单角色通过均验证 |
 | 人工判读 | binary/score 保存、非法判定拦截、报告生成、界面保存均验证 |
+| 前端模块化 | 模块语法、导入解析、全局桥接、bootstrap、静态骨架均验证 |
 | 30 条基线任务 | cases/results/task 均为 30 条；平台重渲染报告成功 |
 | profile 版本索引 | `profiles/index.json` 正确记录 v1/v2 与引用数 |
 | `WAIT_CONFIRM` → cancel → resume | 状态流转通过；cancel 返回终止 PID 列表 |

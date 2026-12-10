@@ -1207,6 +1207,32 @@ def save_manual_review(task_id, payload):
             "total": len(cases), "complete": complete, "state": store.get_task(task_id)["state"]}
 
 
+def bootstrap_view():
+    """前端启动数据：任务、判卷标准、模型状态和首屏用例视图。"""
+    cfg = load_config()
+    model = cfg.get("model") or {}
+    key_env = model.get("api_key_env") or "QA_MODEL_API_KEY"
+    tasks = list_views()
+    sample = []
+    for t in tasks:
+        try:
+            rows = view_data(t["task_id"])
+            if rows:
+                sample = rows
+                break
+        except Exception:
+            continue
+    return {
+        "tasks": tasks,
+        "profiles": profiles_view(),
+        "model": {
+            "configured": bool(model.get("api_url") and os.environ.get(key_env)),
+            "name": model.get("name", ""),
+        },
+        "sample_view_data": sample,
+    }
+
+
 def get_task_view(task_id):
     row = store.get_task(task_id)
     if not row:

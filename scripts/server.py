@@ -101,6 +101,8 @@ class Handler(BaseHTTPRequestHandler):
                     "model_configured": bool(model.get("api_url") and os.environ.get(key_env)),
                     "model_name": model.get("name", ""),
                 })
+            if path in ("/api/bootstrap", "/bootstrap"):
+                return self._json(200, engine.bootstrap_view())
             if path in ("/api/tasks", "/tasks"):
                 return self._json(200, engine.list_views())
             if path in ("/api/profiles", "/profiles"):
@@ -270,22 +272,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _serve_prototype(self):
         root = project_root().resolve()
-        tpl = root / "prototype" / "index.template.html"
-        fallback = root / "prototype" / "index.html"
-        source = tpl if tpl.exists() else fallback
-        html = source.read_text(encoding="utf-8")
-        tasks = engine.list_views()
-        seed = []
-        for t in tasks:
-            try:
-                rows = engine.view_data(t["task_id"])
-                if rows:
-                    seed = rows
-                    break
-            except Exception:
-                continue
-        html = html.replace("__DATA__", json.dumps(seed, ensure_ascii=False))
-        return self._send(200, html, "text/html; charset=utf-8")
+        source = root / "prototype" / "index.html"
+        return self._send(200, source.read_text(encoding="utf-8"), "text/html; charset=utf-8")
 
 
 def main():

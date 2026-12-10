@@ -1,0 +1,76 @@
+# -*- coding: utf-8 -*-
+"""前端模块化结构最小回归测试。"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import platform_engine as engine
+
+ROOT = Path(__file__).resolve().parents[1]
+INDEX = ROOT / "prototype" / "index.html"
+ASSETS = ROOT / "prototype" / "assets"
+MODULES = [
+    "qa.js",
+    "lib/state.js",
+    "lib/core.js",
+    "views/tasks.js",
+    "views/detail.js",
+    "views/reports.js",
+    "views/profiles.js",
+    "views/wizard.js",
+]
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def test_index_is_module_shell_without_seed_or_inline_code():
+    html = _read(INDEX)
+    assert '__DATA__' not in html
+    assert 'id="seed"' not in html
+    assert '<style>' not in html
+    assert '<script>' not in html
+    assert '<script type="module" src="/prototype/assets/qa.js"></script>' in html
+    assert '<link rel="stylesheet" href="/prototype/assets/qa.css">' in html
+    assert not (ROOT / "prototype" / "index.template.html").exists()
+
+
+def test_all_modules_exist():
+    for name in MODULES:
+        path = ASSETS / name
+        assert path.exists(), name
+        assert path.stat().st_size > 0, name
+
+
+def test_module_imports_resolve():
+    for name in MODULES:
+        path = ASSETS / name
+        for rel in re.findall(r"from\s+['\"](\.[^'\"]+)['\"]", _read(path)):
+            target = (path.parent / rel).resolve()
+            assert target.exists(), "%s -> %s" % (name, rel)
+
+
+def test_inline_handlers_are_exposed_to_window():
+    qa = _read(ASSETS / "qa.js")
+    match = re.search(r"Object\.assign\(window,\{(.*?)\}\);", qa, re.S)
+    assert match
+    names = set(re.findall(r"\b([A-Za-z_$][\w$]*)\s*,", match.group(1)))
+    names.update(re.findall(r"\b([A-Za-z_$][\w$]*)\s*$", match.group(1)))
+    required = {
+        "boot", "go", "openTokenModal", "saveApiToken", "renderRows",
+        "renderTaskCenter", "batchAction", "openTaskDetail", "saveManualReview",
+        "setMode", "createTask", "saveProf", "deleteProf", "esc",
+    }
+    assert required <= names
+
+
+def test_bootstrap_view_contains_required_sections():
+    data = engine.bootstrap_view()
+    assert isinstance(data.get("tasks"), list)
+    assert isinstance(data.get("profiles"), list)
+    assert isinstance(data.get("sample_view_data"), list)
+    assert isinstance(data.get("model"), dict)
+    assert "configured" in data["model"]
+    assert "name" in data["model"]
