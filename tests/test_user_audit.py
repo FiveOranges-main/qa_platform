@@ -6,6 +6,7 @@ import pytest
 
 import audit_store
 import user_store
+import manage_users
 
 
 def test_first_user_is_admin_and_password_is_hashed(tmp_path, monkeypatch):
@@ -55,6 +56,10 @@ def test_audit_sanitizes_secrets(tmp_path, monkeypatch):
     assert "secret-pass" not in blob
     assert "Cookie: x=y" not in blob
     assert "session-secret" not in blob
+
+
+def test_manage_users_module_importable():
+    assert callable(manage_users.main)
 
 
 def test_audit_read_returns_latest_first(tmp_path, monkeypatch):

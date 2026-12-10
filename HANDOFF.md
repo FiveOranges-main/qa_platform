@@ -660,6 +660,12 @@ assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
   - 密码、token、cURL、base64 内容自动脱敏
   - `GET /api/audit` 仅管理员可访问
 - 前端新增“权限与审计”视图，提供登录、用户管理、角色调整和审计查看
+- 新增本机用户恢复命令：
+  - `python scripts/manage_users.py list`
+  - `python scripts/manage_users.py reset <username>`
+  - `python scripts/manage_users.py add <username> --role tester`
+  - `python scripts/manage_users.py role <username> <role>`
+  - `python scripts/manage_users.py delete <username>`
 
 ---
 

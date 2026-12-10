@@ -82,6 +82,15 @@ Copy-Item config/platform.example.json config/platform.json
 | `QA_MODEL_NAME` | 模型名，默认 `deepseek-v4.1-flash` |
 | `QA_ADMIN_USER` | 首次启动时创建的管理员用户名（可选） |
 | `QA_ADMIN_PASSWORD` | 首次启动时创建的管理员密码（至少 8 位，可选） |
+
+忘记本地用户密码时，可在服务所在机器执行：
+
+```powershell
+python scripts/manage_users.py list
+python scripts/manage_users.py reset <用户名>
+```
+
+命令会交互式要求输入新密码；密码只在本地写入 `config/users.json`，不会进入 Git。
 | `QA_MODEL_VERSION` | 模型版本，可选 |
 | `QA_ASSISTANT_REF` | 被测助手标识，可选；也可从 cURL 解析 |
 | `QA_SERVER_HOST` | 服务监听地址，默认 `127.0.0.1` |
