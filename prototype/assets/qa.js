@@ -7,6 +7,16 @@ import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteP
 import { setWizardStep, setMode, uploadCasesFile, createTask } from './views/wizard.js';
 import { renderAuth, renderSystem, refreshSystem, loginUser, logoutUser, createUser, setUserRole, resetUserPassword, deleteUser } from './views/system.js';
 import { api } from './lib/core.js';
+import { loadPagerPrefs, savePagerPrefs } from './lib/pager.js';
+
+function applyPagerPrefs(){
+  const p=loadPagerPrefs();
+  if([10,20,50].includes(Number(p.tasks)))S.PAGE.tasks.size=Number(p.tasks);
+  if([5,10,20].includes(Number(p.reports)))S.PAGE.reports.size=Number(p.reports);
+  S.PAGE.tasks.page=1;
+  S.PAGE.reports.page=1;
+}
+applyPagerPrefs();
 
 async function refreshLive(){
   if(S.REFRESHING||document.hidden)return;
@@ -45,6 +55,7 @@ function setPagerSize(view,size){
   if(view==='recent')renderRecent(S.LAST_TASKS);
   else if(view==='tasks')renderTaskCenter(S.LAST_TASKS);
   else if(view==='reports')renderReports(S.LAST_TASKS);
+  savePagerPrefs({tasks:S.PAGE.tasks.size,reports:S.PAGE.reports.size});
 }
 async function boot(){
   try{

@@ -56,6 +56,9 @@ def test_lists_have_pagination_containers_and_state():
         assert key in state
     assert "export function paginate" in pager
     assert "export function renderPager" in pager
+    assert "qa_platform_pagination_v1" in pager
+    assert "function applyPagerPrefs" in qa
+    assert "savePagerPrefs({tasks:S.PAGE.tasks.size,reports:S.PAGE.reports.size})" in qa
     assert "function setPagerPage" in qa
     assert "function setPagerSize" in qa
 

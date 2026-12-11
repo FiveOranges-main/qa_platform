@@ -1,4 +1,11 @@
 // 通用前端分页：只做切片和控件渲染，不依赖具体视图。
+const PREF_KEY='qa_platform_pagination_v1';
+export function loadPagerPrefs(){
+  try{return JSON.parse(localStorage.getItem(PREF_KEY)||'{}')}catch(e){return {}}
+}
+export function savePagerPrefs(prefs){
+  try{localStorage.setItem(PREF_KEY,JSON.stringify(prefs||{}))}catch(e){}
+}
 export function paginate(list, state){
   const rows=Array.isArray(list)?list:[];
   const size=Math.max(1,parseInt(state.size,10)||10);
