@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -92,25 +93,43 @@ def _parse_response(provider, data):
     raise ModelError("generic provider 无法从响应提取文本: %s" % str(data)[:200])
 
 
-def call_chat(messages, temperature=0):
+def _call_chat_once(messages, temperature=0):
     meta = model_meta()
     if not meta["api_url"]:
         raise ModelError("未配置 QA_MODEL_API_URL / model.api_url")
     provider = meta.get("provider", "openai")
-    url, headers, payload = _build_request(provider, meta, messages)
+    url, headers, base_payload = _build_request(provider, meta, messages)
+    payload = dict(base_payload)
+    payload["temperature"] = temperature
     req = urllib.request.Request(
-        url,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers=headers,
-        method="POST",
-    )
+        url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers=headers, method="POST")
     timeout = load_config()["model"].get("timeout", 120)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, ValueError) as e:
-        raise ModelError("模型调用失败: %s" % e)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
     return _parse_response(provider, data)
+
+
+def call_chat(messages, temperature=0):
+    cfg = load_config()["model"]
+    retries = max(0, int(cfg.get("retry_limit", 2) or 0))
+    backoff = max(0.0, float(cfg.get("retry_backoff_seconds", 1) or 0))
+    last = None
+    for attempt in range(retries + 1):
+        try:
+            return _call_chat_once(messages, temperature)
+        except Exception as e:
+            last = e
+            if attempt >= retries:
+                break
+            status = getattr(e, "code", None)
+            retryable = status in (408, 409, 425, 429, 500, 502, 503, 504) or status is None
+            if not retryable:
+                break
+            delay = min(backoff * (2 ** attempt), 30)
+            if delay:
+                time.sleep(delay)
+    raise ModelError("模型调用失败（重试 %d 次）: %s" % (retries, last))
 
 
 def extract_json(text):
@@ -349,9 +368,7 @@ def _arbitrate_table_criteria(cases, items, profile):
     return items
 
 
-def judge(cases, results, profile):
-    """返回 (judgements, meta)；judgements 可直接合并进 results.json。"""
-    mode = profile.get("verdict_mode", "score")
+def _judge_chunk(cases, results, profile, mode):
     user = _user_payload(cases, results, profile)
     raw = call_chat([
         {"role": "system", "content": system_prompt(profile, mode)},
@@ -381,7 +398,28 @@ def judge(cases, results, profile):
                     item["judge_warning"] = "issues_auto_filled"
         trial = {qid: dict(items[qid]) for qid in items}
         validate_score_results(cases, trial, profile)
-    return items, model_meta()
+    return items
+
+
+def judge(cases, results, profile):
+    """返回 (judgements, meta)；支持分批与重试，判读口径不变。"""
+    mode = profile.get("verdict_mode", "score")
+    batch_size = int(load_config()["model"].get("judge_batch_size", 0) or 0)
+    if batch_size <= 0 or len(cases) <= batch_size:
+        return _judge_chunk(cases, results, profile, mode), model_meta()
+    all_items, errors = {}, []
+    for start in range(0, len(cases), batch_size):
+        chunk = cases[start:start + batch_size]
+        try:
+            all_items.update(_judge_chunk(chunk, results, profile, mode))
+        except ModelError as e:
+            errors.append("第 %d-%d 题判读失败: %s" % (start + 1, start + len(chunk), e))
+    if errors and len(all_items) != len(cases):
+        raise ModelError("；".join(errors))
+    meta = model_meta()
+    meta["judge_batches"] = max(1, (len(cases) + batch_size - 1) // batch_size)
+    meta["judge_batch_size"] = batch_size
+    return all_items, meta
 
 
 def _compact_text(value):

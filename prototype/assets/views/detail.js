@@ -145,6 +145,20 @@ function renderStability(data){
       <td class="hint">${esc((x.values||[]).join(' → '))}</td></tr>`).join('')}</tbody></table>`
       :'<div class="muted">当前没有需要重点关注的失败题。</div>');
 }
+async function publishCurrentReport(){
+  const id=S.CURRENT_TASK_ID;if(!id){toast('请先选择任务','err');return}
+  try{
+    const r=await api('/api/reports/publish',{method:'POST',body:JSON.stringify({task_id:id,include_answers:true})});
+    toast('报告已发布');await boot();await openTaskDetail(id);
+  }catch(e){toast('发布失败：'+e.message,'err')}
+}
+async function revokePublishedReport(publicationId){
+  if(!confirm('确定取消发布该报告吗？已分享链接会立即失效。'))return;
+  try{
+    await api('/api/reports/revoke',{method:'POST',body:JSON.stringify({publication_id:publicationId})});
+    toast('已取消发布');await boot();await openTaskDetail(S.CURRENT_TASK_ID);
+  }catch(e){toast('取消发布失败：'+e.message,'err')}
+}
 function renderTaskDetail(d){
   const t=d.task||{};const detail=d.detail||{};
   setText('tdTaskTitle',t.title||t.task_id);
@@ -176,7 +190,14 @@ function renderTaskDetail(d){
     const probe=document.getElementById('tsProbe');if(probe)probe.value=ex.probe_interval!==undefined?ex.probe_interval:60;
   }
   const actions=document.getElementById('tdTaskActions');
-  if(actions&&t.task_id)actions.innerHTML=taskActions(t);
+  if(actions&&t.task_id){
+    const pub=d.publication||{};
+    actions.innerHTML=taskActions(t)+(t.state==='DONE'
+      ?(pub.publication_id
+        ?`<a class="btn ghost" href="/reports/${encodeURIComponent(pub.publication_id)}/report" target="_blank" style="margin-left:6px">查看发布版</a> <button class="btn ghost" onclick="revokePublishedReport('${esc(pub.publication_id)}')">取消发布</button>`
+        :`<button class="btn ghost" onclick="publishCurrentReport()" style="margin-left:6px">发布报告</button>`)
+      :'');
+  }
   const phase=document.getElementById('taskPhase');
   if(phase){
     const ev=(d.events||[]).filter(e=>e.event==='state').slice(-6);
@@ -199,4 +220,4 @@ function closeTaskDetail(){
   document.getElementById('taskDrawer')?.classList.remove('on');
 }
 
-export {closeTaskDetail, collectManualReview, openTaskDetail, renderManualReview, renderRerunCompare, renderStability, renderRows, renderTaskDetail, saveManualReview, setText, tog, togAnswer, toggleManualReview};
+export {closeTaskDetail, collectManualReview, openTaskDetail, publishCurrentReport, renderManualReview, renderRerunCompare, renderStability, renderRows, renderTaskDetail, revokePublishedReport, saveManualReview, setText, tog, togAnswer, toggleManualReview};

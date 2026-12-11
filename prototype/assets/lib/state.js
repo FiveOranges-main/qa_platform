@@ -1,6 +1,6 @@
 // 前端全局状态：所有视图共享的数据和交互状态。
 export const S = {
-  DATA: [], TASKS: {}, LAST_TASKS: [],
+  DATA: [], TASKS: {}, LAST_TASKS: [], REPORTS: [],
   PAGE: {
     recent: {page:1, size:6},
     tasks: {page:1, size:20},

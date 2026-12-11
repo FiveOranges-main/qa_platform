@@ -1,6 +1,6 @@
 import { S } from './lib/state.js';
 import { go as coreGo, openTokenModal, closeTokenModal, saveApiToken, esc } from './lib/core.js';
-import { renderRows, tog, togAnswer, renderTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview, toggleManualReview } from './views/detail.js';
+import { renderRows, tog, togAnswer, renderTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview, toggleManualReview, publishCurrentReport, revokePublishedReport } from './views/detail.js';
 import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, rerunTask, cancelTask, saveTaskCurl, saveTaskSettings, openCurlParse, closeCurlParse, openReview, closeReview, submitReview, clearSelection, toggleSelectAll, toggleTaskSelection, setTaskFilter, batchAction } from './views/tasks.js';
 import { renderReports } from './views/reports.js';
 import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js';
@@ -23,7 +23,8 @@ async function refreshLive(){
   S.REFRESHING=true;
   try{
     const tasks=await api('/tasks');
-    renderRecent(tasks);renderTaskCenter(tasks);renderReports(tasks);
+    renderRecent(tasks);renderTaskCenter(tasks);
+    try{S.REPORTS=await api('/api/reports');renderReports(S.REPORTS)}catch(e){}
     const drawerOpen=document.getElementById('taskDrawer')?.classList.contains('on');
     if(!drawerOpen&&S.CURRENT_TASK_ID&&tasks.some(t=>t.task_id===S.CURRENT_TASK_ID)){
       const d=await api('/api/tasks/'+encodeURIComponent(S.CURRENT_TASK_ID));
@@ -68,11 +69,12 @@ async function boot(){
     const b=await api('/api/bootstrap');
     S.AUTH=b.auth||S.AUTH;renderAuth(S.AUTH);
     S.LAST_TASKS=b.tasks||[];
+    S.REPORTS=b.reports||[];
     S.TASKS=Object.fromEntries(S.LAST_TASKS.map(t=>[t.task_id,t]));
     const model=b.model||{};
     const hint=document.getElementById('modelHint');
     if(hint)hint.textContent=model.configured?('模型 '+model.name+' 已就绪'):'模型未配置：自动判读会在采集后失败';
-    renderRecent(S.LAST_TASKS);renderTaskCenter(S.LAST_TASKS);renderReports(S.LAST_TASKS);
+    renderRecent(S.LAST_TASKS);renderTaskCenter(S.LAST_TASKS);renderReports(S.REPORTS);
     renderProfileCards(b.profiles||[]);
     if((b.sample_view_data||[]).length)renderRows(b.sample_view_data);
     if(S.LAST_TASKS.length){
@@ -108,7 +110,7 @@ Object.assign(window,{
   openReview,closeReview,submitReview,
   clearSelection,toggleSelectAll,toggleTaskSelection,setTaskFilter,batchAction,
   renderTaskDetail,openTaskDetail,closeTaskDetail,
-  renderManualReview,saveManualReview,toggleManualReview,
+  renderManualReview,saveManualReview,toggleManualReview,publishCurrentReport,revokePublishedReport,
   setWizardStep,setMode,uploadCasesFile,createTask,
   openNewProf,openProf,editProf,closeProf,deleteProf,syncProfMode,saveProf,esc,
   loginUser,logoutUser,createUser,setUserRole,resetUserPassword,deleteUser

@@ -696,7 +696,33 @@ assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
   - 适配器示例脱敏
   - 内置采集器通过本地 HTTP/SSE 服务完成一次真实采集
 
-### 6.33 失败题稳定性分析
+### 6.33 在线化基础改造（第一批）
+
+- 任务归属：
+  - `tasks` 增加 `owner` 字段，旧任务迁移为 `local`
+  - 任务列表、任务详情、子资源、报告、批量操作、凭证 ID 均按 owner 隔离
+  - admin 可访问全部，tester 仅自己的任务，viewer 仅只读可见范围
+- Worker 稳定性：
+  - `tasks` 增加 `stage` / `generation`
+  - 关键 JSON 写入改为临时文件 + `os.replace` 原子替换
+  - rerun 递增 generation；旧 worker 发现代次变化会退出，不覆盖新结果
+  - 账号锁冲突改为有限等待，默认 60 秒，可通过 `QA_LOCK_WAIT_SECONDS` 调整
+- 部署配置外置：
+  - `server.host/port`、`QA_MODEL_*`、`QA_DB_PATH`、执行参数等支持环境变量覆盖配置文件
+  - `config/platform.example.json` 改为占位符写法
+- 报告发布快照：
+  - 新增 `report_publications` 表
+  - 发布时复制不可变报告快照
+  - 报告中心读取发布快照；撤销后链接失效
+- 模型重试与分批：
+  - `call_chat()` 支持重试与指数退避
+  - `QA_JUDGE_BATCH_SIZE` 可开启分批判读
+  - 判读 meta 记录批次数与批次大小
+- 最小操作审计：
+  - 修正 method/path 字段顺序
+  - 401/403、POST 操作、任务读取、报告下载、用户与凭证列表纳入审计
+
+### 6.34 失败题稳定性分析
 
 - 基于最多 10 轮重跑快照和当前结果统计失败题稳定性
 - binary 模式将“不通过/未采集”视为失败

@@ -57,6 +57,11 @@ class PipelineCancelled(RuntimeError):
     pass
 
 
+class PipelineStale(RuntimeError):
+    """旧代次 worker 发现任务已被重跑，应安静退出。"""
+    pass
+
+
 ACTIVE_STATES = ("CREATED", "VALIDATING", "EXPANDING", "COLLECTING", "SCORING", "REPORTING")
 MANUAL_STATES = ("WAIT_REVIEW", "DONE", "FAILED")
 
@@ -65,6 +70,7 @@ _QUEUED = set()
 _RUNNING = set()
 _STARTED = False
 _THREAD_LOCK = threading.Lock()
+_TASK_GENERATION = {}
 
 
 def _now_id():
@@ -72,9 +78,12 @@ def _now_id():
 
 
 def _write(path, obj):
+    """JSON 原子写：避免进程中断时留下半截文件。"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def _read(path, default=None):
@@ -123,6 +132,9 @@ def _loop():
             except PipelineCancelled:
                 store.event(task_id, "CANCELLED", "cancelled", "任务已取消，停止执行")
                 store.release_lock(task_id)
+            except PipelineStale:
+                store.event(task_id, "", "stale_worker",
+                            "任务已被重跑，旧 worker 退出，不覆盖新结果")
             except Exception as e:  # 兜底，状态机内部应自行落状态
                 store.event(task_id, "FAILED", "unhandled", str(e))
                 store.save_task(task_id, "FAILED", error=str(e))
@@ -145,6 +157,9 @@ def _ensure_active(task_id):
     row = store.get_task(task_id)
     if not row or row["state"] == "CANCELLED":
         raise PipelineCancelled(task_id)
+    expected = _TASK_GENERATION.get(task_id)
+    if expected is not None and int(row.get("generation") or 0) != expected:
+        raise PipelineStale(task_id)
     if row["state"] not in ACTIVE_STATES:
         raise PipelinePause("任务状态已变化: %s" % row["state"])
 
@@ -174,8 +189,19 @@ def _script(name, args, env=None, task_id=None, label=""):
     for t in threads:
         t.start()
     cancelled = False
+    stale = False
     ttl = load_config()["execution"].get("lock_ttl_seconds", 300)
+    generation = _TASK_GENERATION.get(task_id) if task_id else None
     while p.poll() is None:
+        row = store.get_task(task_id) if task_id else None
+        if generation is not None and row and int(row.get("generation") or 0) != generation:
+            stale = True
+            store.terminate_processes(task_id)
+            try:
+                p.terminate()
+            except OSError:
+                pass
+            break
         if task_id and store.is_cancelled(task_id):
             cancelled = True
             store.terminate_processes(task_id)
@@ -201,15 +227,18 @@ def _script(name, args, env=None, task_id=None, label=""):
     store.event(task_id or "-", "", "script_end", "%s exit=%s status=%s %s" % (label, p.returncode, status, tail))
     if cancelled:
         raise PipelineCancelled(task_id or "")
+    if stale:
+        raise PipelineStale(task_id or "")
     return SimpleNamespace(returncode=p.returncode, stdout=stdout, stderr=stderr)
 
 
 def _state(task_id, state, **kwargs):
+    kwargs.setdefault("stage", state)
     store.save_task(task_id, state, **kwargs)
     store.event(task_id, state, "state", kwargs.get("error") or "")
 
 
-def _prepare_curl_config(cfg, task_id, rd, env_name, filename):
+def _prepare_curl_config(cfg, task_id, rd, env_name, filename, owner="local"):
     """把粘贴的 cURL 转为脱敏文件，并把 Cookie 注册到内存凭证库。"""
     cfg = dict(cfg or {})
     curl_text = cfg.pop("curl_text", "")
@@ -221,13 +250,13 @@ def _prepare_curl_config(cfg, task_id, rd, env_name, filename):
     cfg["curl_file"] = str(path)
     if not cfg.get("assistant_ref") and parsed.get("assistant_ref"):
         cfg["assistant_ref"] = parsed["assistant_ref"]
-    credential_id = cfg.get("credential_id") or task_id
+    credential_id = credential_store.scoped_id(owner, cfg.get("credential_id") or task_id)
     summary = credential_store.put(env_name, credential_id, parsed)
     cfg["credential_id"] = credential_id
     return cfg, summary
 
 
-def update_task_curl(task_id, curl_text, cookie_env="QA_COOKIE"):
+def update_task_curl(task_id, curl_text, cookie_env="QA_COOKIE", actor=None):
     """为已存在任务补填被测 cURL：更新脱敏文件并重新注册内存凭证。"""
     row = store.get_task(task_id)
     if not row:
@@ -243,7 +272,8 @@ def update_task_curl(task_id, curl_text, cookie_env="QA_COOKIE"):
     if not rd.is_dir():
         raise ValueError("任务目录不存在: %s" % rd)
     cfg, summary = _prepare_curl_config(
-        {"curl_text": curl_text}, task_id, rd, cookie_env or "QA_COOKIE", "curl.txt")
+        {"curl_text": curl_text}, task_id, rd, cookie_env or "QA_COOKIE", "curl.txt",
+        row.get("owner") or "local")
 
     task = _read(rd / "task.json", {})
     if cfg.get("assistant_ref") and not task.get("target"):
@@ -286,7 +316,29 @@ def update_task_settings(task_id, settings):
     return {"task_id": task_id, "state": row["state"], "execution": exec_cfg}
 
 
-def create_task(payload):
+def actor_name(actor):
+    return str((actor or {}).get("username") or "local")
+
+
+def can_access_task(row, actor, write=False):
+    if not row:
+        return False
+    actor = actor or {"username": "local", "role": "admin", "source": "local"}
+    if actor.get("role") == "admin" or actor.get("source") in ("api_token", "local"):
+        return True
+    if write and actor.get("role") not in ("admin", "tester"):
+        return False
+    return str(row.get("owner") or "local") == actor_name(actor)
+
+
+def require_task(task_id, actor, write=False):
+    row = store.get_task(task_id)
+    if not can_access_task(row, actor, write=write):
+        raise KeyError(task_id)
+    return row
+
+
+def create_task(payload, actor=None):
     if not isinstance(payload, dict):
         raise ValueError("payload 必须是对象")
     mode = payload.get("mode", "run_only")
@@ -311,14 +363,19 @@ def create_task(payload):
                 "请把浏览器里“创建会话”和“发消息”两条 cURL 一起粘贴")
 
     task_id = str(payload.get("task_id") or _now_id())
+    owner = actor_name(actor)
     rd = run_dir(task_id)
     existing = store.get_task(task_id)
     if existing:
+        if not can_access_task(existing, actor, write=True):
+            raise KeyError(task_id)
         return {"task_id": task_id, "state": existing["state"], "existing": True}
     request_id = str(payload.get("request_id") or "").strip()
     if request_id:
         duplicate = store.find_by_request_id(request_id)
         if duplicate:
+            if not can_access_task(duplicate, actor, write=True):
+                raise ValueError("request_id 已存在")
             return {"task_id": duplicate["task_id"], "state": duplicate["state"],
                     "existing": True, "duplicate_request": True,
                     "title": task_brief(duplicate)["title"]}
@@ -359,10 +416,10 @@ def create_task(payload):
     credential_summaries = []
     target, target_cred = _prepare_curl_config(
         payload.get("target"), task_id, rd,
-        (payload.get("target") or {}).get("cookie_env") or "QA_COOKIE", "curl.txt")
+        (payload.get("target") or {}).get("cookie_env") or "QA_COOKIE", "curl.txt", owner)
     src, source_cred = _prepare_curl_config(
         payload.get("source"), task_id, rd,
-        (payload.get("source") or {}).get("cookie_env") or "K3_COOKIE", "source_curl.txt")
+        (payload.get("source") or {}).get("cookie_env") or "K3_COOKIE", "source_curl.txt", owner)
     if target_cred:
         credential_summaries.append(target_cred)
     if source_cred:
@@ -422,7 +479,7 @@ def create_task(payload):
     stored.setdefault("execution", {})
     store.save_task(task_id, state, profile=profile_name, mode=mode, target=assistant,
                     account=account, payload=stored, request_id=request_id or None,
-                    title=payload["title"])
+                    title=payload["title"], owner=owner)
     store.event(task_id, state, "created", "cases=%d mode=%s" % (len(cases), mode))
     write_profile_index()
     if not need_confirm:
@@ -520,6 +577,7 @@ def rerun_task(task_id):
         return {"task_id": task_id, "state": row["state"], "message": "回收站任务不能重跑"}
     stopped = store.terminate_processes(task_id)
     store.release_lock(task_id)
+    next_generation = int(row.get("generation") or 0) + 1
     rd = run_dir(task_id)
     _snapshot_previous_run(rd, task_id, row)
     runtime_files = ("progress.json", "results.json", "report.html",
@@ -534,7 +592,8 @@ def rerun_task(task_id):
     payload = row["payload"] or {}
     payload["rerun_skip_expand"] = True
     store.save_task(task_id, "CREATED", payload=payload, error="",
-                    retry_after=None, watchdog_retries=0, report_path=None)
+                    retry_after=None, watchdog_retries=0, report_path=None,
+                    stage="created", generation=next_generation)
     store.update_task_fields(task_id, {"retry_after": None, "report_path": None})
     store.event(task_id, "CREATED", "rerun",
                 "清空采集/判读结果，使用当前用例重跑；终止进程 %s" % stopped)
@@ -625,8 +684,9 @@ def batch_tasks(ids, action):
                         shutil.rmtree(rd)
                     except OSError:
                         pass
-                    credential_store.delete("QA_COOKIE", task_id)
-                    credential_store.delete("K3_COOKIE", task_id)
+                    owner = row.get("owner") or "local"
+                    credential_store.delete("QA_COOKIE", credential_store.scoped_id(owner, task_id))
+                    credential_store.delete("K3_COOKIE", credential_store.scoped_id(owner, task_id))
                     store.release_lock(task_id)
                     store.purge_task(task_id)
                     results.append({"task_id": task_id, "ok": True, "action": "purge"})
@@ -645,6 +705,8 @@ def _run_task(task_id):
         return
     payload = row["payload"] or {}
     rd = run_dir(task_id)
+    generation = int(row.get("generation") or 0)
+    _TASK_GENERATION[task_id] = generation
     try:
         _state(task_id, "VALIDATING")
         _ensure_active(task_id)
@@ -698,6 +760,8 @@ def _run_task(task_id):
     except Exception as e:
         _state(task_id, "FAILED", error="%s: %s" % (type(e).__name__, e))
         store.release_lock(task_id)
+    finally:
+        _TASK_GENERATION.pop(task_id, None)
 
 
 def _expand(task_id, rd, payload, profile):
@@ -799,10 +863,19 @@ def _collect(task_id, rd, payload):
         raise PipelinePause("未找到 Cookie：请粘贴带登录态的 cURL，或设置 %s" % cookie_env)
     row = store.get_task(task_id)
     account = row["account"] if row else cookie_env
-    ok, detail = store.acquire_lock(
-        account, task_id, load_config()["execution"].get("lock_ttl_seconds", 300))
-    if not ok:
-        raise PipelinePause(detail)
+    execution_cfg = load_config()["execution"]
+    lock_ttl = execution_cfg.get("lock_ttl_seconds", 300)
+    lock_wait = max(0, int(execution_cfg.get("lock_wait_seconds", 60) or 0))
+    deadline = time.time() + lock_wait
+    while True:
+        _ensure_active(task_id)
+        ok, detail = store.acquire_lock(account, task_id, lock_ttl)
+        if ok:
+            break
+        if time.time() >= deadline:
+            raise PipelinePause(detail + "；已等待 %ss" % lock_wait)
+        store.event(task_id, "COLLECTING", "lock_wait", detail)
+        time.sleep(min(2, lock_wait or 1))
     exec_cfg = payload.get("execution") or {}
     args = ["--curl-file", target.get("curl_file", ""),
             "--out", rd / "progress.json",
@@ -1211,12 +1284,15 @@ def task_brief(row):
         "case_count": len(cases), "passed": passed, "collected": collected, "judged": judged,
         "elapsed": elapsed, "created_at": row["created_at"], "error": row.get("error") or "",
         "archived_at": row.get("archived_at") or "", "deleted_at": row.get("deleted_at") or "",
-        "execution": execution,
+        "owner": row.get("owner") or "local", "execution": execution,
+        "stage": row.get("stage") or row["state"],
+        "generation": int(row.get("generation") or 0),
     }
 
 
-def list_views():
-    return [task_brief(r) for r in store.list_tasks()]
+def list_views(actor=None):
+    rows = store.list_tasks() if can_access_task({"owner": None}, actor, write=True) else store.list_tasks(actor_name(actor))
+    return [task_brief(r) for r in rows]
 
 
 def manual_review_view(task_id):
@@ -1348,12 +1424,12 @@ def save_manual_review(task_id, payload):
             "total": len(cases), "complete": complete, "state": store.get_task(task_id)["state"]}
 
 
-def bootstrap_view():
+def bootstrap_view(actor=None):
     """前端启动数据：任务、判卷标准、模型状态和首屏用例视图。"""
     cfg = load_config()
     model = cfg.get("model") or {}
     key_env = model.get("api_key_env") or "QA_MODEL_API_KEY"
-    tasks = list_views()
+    tasks = list_views(actor)
     sample = []
     for t in tasks:
         try:
@@ -1375,8 +1451,69 @@ def bootstrap_view():
     }
 
 
-def get_task_view(task_id):
-    row = store.get_task(task_id)
+def publish_report(task_id, actor, options=None):
+    row = require_task(task_id, actor, write=True)
+    if row["state"] != "DONE":
+        raise ValueError("只有已完成任务可以发布报告")
+    rd = run_dir(task_id)
+    source = rd / "report.html"
+    if not source.exists():
+        raise ValueError("报告文件不存在，请先生成报告")
+    brief = task_brief(row)
+    options = dict(options or {})
+    include_answers = bool(options.get("include_answers", True))
+    publication_id = "pub_" + hashlib.sha1(
+        ("%s|%s|%s" % (task_id, actor_name(actor), time.time_ns())).encode("utf-8")).hexdigest()[:12]
+    dest_dir = rd / "publications" / publication_id
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / "report.html"
+    if include_answers:
+        shutil.copy2(source, dest)
+    else:
+        summary = (
+            "<html><head><meta charset='utf-8'><title>%s</title></head><body>"
+            "<h1>%s</h1><p>判卷标准：%s</p><p>通过 %s / %s</p>"
+            "<p class='muted'>此发布版本不包含逐题回答详情。</p></body></html>"
+            % (html.escape(str(brief.get("title") or task_id)),
+               html.escape(str(brief.get("title") or task_id)),
+               html.escape(str(brief.get("profile") or "")),
+               html.escape(str(brief.get("passed") or 0)),
+               html.escape(str(brief.get("case_count") or 0)))
+        )
+        dest.write_text(summary, encoding="utf-8")
+    rate = ("%s%%" % round(float(brief.get("passed") or 0) /
+                           max(float(brief.get("judged") or 1), 1) * 100, 1))
+    publication = {
+        "publication_id": publication_id, "task_id": task_id,
+        "owner": row.get("owner") or "local", "publisher": actor_name(actor),
+        "title": brief.get("title") or task_id, "profile": brief.get("profile") or "",
+        "pass_rate": rate, "case_count": int(brief.get("case_count") or 0),
+        "report_path": str(dest), "include_answers": int(include_answers),
+        "published_at": store.now(),
+    }
+    store.save_report_publication(publication)
+    store.event(task_id, "DONE", "report_published",
+                "publication=%s include_answers=%s" % (publication_id, include_answers))
+    return dict(publication, include_answers=include_answers)
+
+
+def list_report_views():
+    return store.list_report_publications()
+
+
+def revoke_report(publication_id, actor):
+    row = store.get_report_publication(publication_id)
+    if not row:
+        raise KeyError(publication_id)
+    if not can_access_task({"owner": row.get("owner")}, actor, write=True):
+        raise KeyError(publication_id)
+    store.revoke_report_publication(publication_id)
+    store.event(row.get("task_id") or "-", "", "report_revoked", publication_id)
+    return {"publication_id": publication_id, "revoked": True}
+
+
+def get_task_view(task_id, actor=None):
+    row = require_task(task_id, actor, write=False)
     if not row:
         raise KeyError(task_id)
     rd = run_dir(task_id)
@@ -1394,6 +1531,8 @@ def get_task_view(task_id):
             rd, _read(rd / "task.json", {}), _read(rd / "cases.json", []) or [],
             _read(rd / "results.json", {}) or {}),
         "report_url": "/tasks/%s/report" % task_id,
+        "publication": (store.list_report_publications(task_id=task_id,
+                                                       include_revoked=False) or [{}])[0],
     }
 
 

@@ -19,7 +19,7 @@
 - **人工判读**：关闭自动判读后进入 `WAIT_REVIEW`，逐题录入判定/分数，全部完成后自动生成报告。
 - **模型判读**：可选，固定 system prompt + JSON schema + `temperature=0`。
 - **取数拓展**：模板 × `data.json` 数据行生成用例，字段值可溯源。
-- **报告中心**：HTML 报告、拓展 diff、跨轮次基线、失败题稳定性分析、事件存证。
+- **报告中心**：已发布报告快照、拓展 diff、跨轮次基线、失败题稳定性分析、事件存证。
 
 ---
 
@@ -394,7 +394,11 @@ Excel 中若含评判标准列，平台会优先按表内标准判卷；五个�
 | GET | `/api/tasks/<id>/view-data` | 前端用例视图数据 |
 | GET | `/api/tasks/<id>/events` | 事件存证 |
 | GET | `/api/tasks/<id>/review-queue` | 获取拓展审核队列 |
-| GET | `/tasks/<id>/report` | 打开 HTML 报告 |
+| GET | `/tasks/<id>/report` | 打开任务 HTML 报告（仅任务 owner/admin） |
+| GET | `/api/reports` | 获取已发布报告快照列表 |
+| POST | `/api/reports/publish` | 发布当前 DONE 任务的报告快照 |
+| POST | `/api/reports/revoke` | 撤销报告发布；旧链接立即失效 |
+| GET | `/reports/<publication_id>/report` | 打开已发布报告快照 |
 | GET | `/api/profiles` | profile 列表与版本历史 |
 | POST | `/api/profiles/create` | 从零新增 profile |
 | POST | `/api/profiles/delete` | 删除未被任务使用的判卷标准 |

@@ -92,8 +92,34 @@ class Handler(BaseHTTPRequestHandler):
     def _authorized(self, query=""):
         return self._actor(query) is not None
 
+    def _current_actor(self):
+        return getattr(self, "actor", None) or {
+            "username": "local", "role": "admin", "source": "local"}
+
+    def _require_task(self, task_id, write=False):
+        row = store.get_task(task_id)
+        if not engine.can_access_task(row, self._current_actor(), write=write):
+            raise KeyError(task_id)
+        return row
+
+    def _can_access_all_tasks(self):
+        return engine.can_access_task({"owner": None}, self._current_actor(), write=True)
+
+    def _audit_get_path(self, path):
+        if path in ("/api/health", "/health", "/api/session", "/session"):
+            return False
+        if path in ("/api/tasks", "/tasks", "/api/reports", "/reports-list",
+                    "/api/audit", "/audit", "/api/users", "/users",
+                    "/api/credentials", "/credentials"):
+            return True
+        return (path.startswith("/api/tasks/") or
+                (path.startswith("/tasks/") and path.endswith("/report")) or
+                (path.startswith("/reports/") and path.endswith("/report")))
+
     def _require_auth(self, path, query=""):
         if path in ("/api/health", "/health", "/api/login", "/api/session", "/session"):
+            return True
+        if path.startswith("/reports/") and path.endswith("/report"):
             return True
         if path in ("/", "/prototype", "/prototype/index.html") or path.startswith(("/assets/", "/prototype/")):
             return True
@@ -109,6 +135,9 @@ class Handler(BaseHTTPRequestHandler):
         if role != "tester":
             return False
         if path in ("/api/credentials/import", "/api/curl/parse"):
+            return True
+        if path in ("/api/reports/publish", "/reports/publish",
+                    "/api/reports/revoke", "/reports/revoke"):
             return True
         if path in ("/api/tasks", "/tasks", "/api/cases/import", "/cases/import"):
             return True
@@ -140,11 +169,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self, code, obj):
         meta = getattr(self, "_audit_meta", None)
-        if meta and meta.get("method") == "POST":
+        if meta:
             try:
-                audit_store.append(meta.get("path", ""), meta.get("method", ""),
+                result = meta.get("result")
+                if result is None:
+                    result = {"ok": 200 <= code < 400}
+                audit_store.append(meta.get("method", ""), meta.get("path", ""),
                                    getattr(self, "actor", None), code,
-                                   meta.get("body") or {}, obj)
+                                   meta.get("body") or {}, result)
             except Exception:
                 pass
         self._send(code, obj)
@@ -180,9 +212,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parts = urlsplit(self.path)
         path = unquote(parts.path).rstrip("/") or "/"
+        self._audit_meta = None
         try:
             if not self._require_auth(path, parts.query):
+                audit_store.append("GET", path, None, 401, {}, {"ok": False})
                 return self._json(401, {"error": "unauthorized"})
+            if self._audit_get_path(path):
+                self._audit_meta = {"method": "GET", "path": path, "body": {}}
             if path in ("/api/health", "/health"):
                 model = load_config()["model"]
                 key_env = model.get("api_key_env") or "QA_MODEL_API_KEY"
@@ -194,8 +230,9 @@ class Handler(BaseHTTPRequestHandler):
                     "adapters": engine.adapter_status(),
                 })
             if path in ("/api/bootstrap", "/bootstrap"):
-                data = engine.bootstrap_view()
+                data = engine.bootstrap_view(self._current_actor())
                 data["auth"] = self._auth_info(parts.query)
+                data["reports"] = engine.list_report_views()
                 return self._json(200, data)
             if path in ("/api/session", "/session"):
                 return self._json(200, self._auth_info(parts.query))
@@ -208,16 +245,21 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(403, {"error": "需要管理员权限"})
                 return self._json(200, audit_store.read(parse_qs(parts.query).get("limit", ["200"])[0]))
             if path in ("/api/tasks", "/tasks"):
-                return self._json(200, engine.list_views())
+                return self._json(200, engine.list_views(self._current_actor()))
+            if path in ("/api/reports", "/reports-list"):
+                return self._json(200, engine.list_report_views())
             if path in ("/api/profiles", "/profiles"):
                 return self._json(200, engine.profiles_view())
             if path in ("/api/credentials", "/credentials"):
-                return self._json(200, credential_store.list_credentials())
+                return self._json(200, credential_store.list_credentials(
+                    engine.actor_name(self._current_actor()),
+                    include_all=self._can_access_all_tasks()))
             if path.startswith("/api/tasks/"):
                 tail = path[len("/api/tasks/"):].split("/")
                 task_id = tail[0]
+                self._require_task(task_id, write=False)
                 if len(tail) == 1:
-                    return self._json(200, engine.get_task_view(task_id))
+                    return self._json(200, engine.get_task_view(task_id, self._current_actor()))
                 what = tail[1]
                 rd = run_dir(task_id)
                 if what == "cases":
@@ -248,8 +290,24 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     return self._json(404, {"error": "unknown task resource"})
                 return self._json(200, json.loads(data.read_text(encoding="utf-8")) if data.exists() else {})
+            if path.startswith("/reports/") and path.endswith("/report"):
+                publication_id = path[len("/reports/"):-len("/report")]
+                publication = store.get_report_publication(publication_id)
+                if not publication or publication.get("revoked_at"):
+                    return self._json(404, {"error": "report not found"})
+                report = Path(publication["report_path"])
+                if not report.is_file():
+                    return self._json(404, {"error": "report not found"})
+                headers = {}
+                download = (parse_qs(parts.query).get("download") or [""])[0].lower()
+                if download in ("1", "true", "yes"):
+                    headers["Content-Disposition"] = (
+                        'attachment; filename="report_%s.html"' % publication_id)
+                return self._send(200, report.read_text(encoding="utf-8"),
+                                  "text/html; charset=utf-8", headers)
             if path.startswith("/tasks/") and path.endswith("/report"):
                 task_id = path[len("/tasks/"):-len("/report")]
+                self._require_task(task_id, write=False)
                 report = run_dir(task_id) / "report.html"
                 if not report.exists():
                     return self._json(404, {"error": "report not found"})
@@ -317,11 +375,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": "unknown user action"})
             if path in ("/api/credentials/import", "/credentials/import"):
                 parsed = extract_credentials(body.get("curl_text", ""))
+                owner = engine.actor_name(self._current_actor())
+                credential_id = credential_store.scoped_id(
+                    owner, body.get("credential_id") or "default")
                 summary = credential_store.put(
-                    body.get("cookie_env") or "QA_COOKIE",
-                    body.get("credential_id") or "default",
-                    parsed,
-                )
+                    body.get("cookie_env") or "QA_COOKIE", credential_id, parsed)
                 return self._json(200, summary)
             if path in ("/api/curl/parse", "/curl/parse"):
                 text = str(body.get("curl_text") or "").strip()
@@ -356,16 +414,32 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, parse_xlsx_cases(raw, body.get("filename", "")))
                 except ValueError as e:
                     return self._json(400, {"error": str(e)})
+            if path in ("/api/reports/publish", "/reports/publish"):
+                task_id = str(body.get("task_id") or "").strip()
+                if not task_id:
+                    return self._json(400, {"error": "缺少 task_id"})
+                return self._json(201, engine.publish_report(
+                    task_id, self._current_actor(),
+                    {"include_answers": body.get("include_answers", True)}))
+            if path in ("/api/reports/revoke", "/reports/revoke"):
+                publication_id = str(body.get("publication_id") or "").strip()
+                if not publication_id:
+                    return self._json(400, {"error": "缺少 publication_id"})
+                return self._json(200, engine.revoke_report(
+                    publication_id, self._current_actor()))
             if path in ("/api/tasks/batch", "/tasks/batch"):
                 ids = body.get("ids") or []
                 if not isinstance(ids, list):
                     return self._json(400, {"error": "ids 必须是数组"})
+                if not self._can_access_all_tasks():
+                    ids = [tid for tid in ids
+                           if engine.can_access_task(store.get_task(tid), self._current_actor(), write=True)]
                 action = str(body.get("action") or "").strip()
                 if action not in ("cancel", "resume", "rerun", "archive", "unarchive", "delete", "restore", "purge"):
                     return self._json(400, {"error": "不支持的批量操作"})
                 return self._json(200, engine.batch_tasks(ids, action))
             if path in ("/api/tasks", "/tasks"):
-                result = engine.create_task(body)
+                result = engine.create_task(body, self._current_actor())
                 return self._json(201 if not result.get("existing") else 200, result)
             if path in ("/api/profiles/create", "/profiles/create"):
                 return self._json(201, engine.create_profile(body))
@@ -382,9 +456,11 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/tasks/"):
                 tail = path[len("/api/tasks/"):].split("/")
                 task_id, action = tail[0], tail[1] if len(tail) > 1 else ""
+                self._require_task(task_id, write=True)
                 if action == "curl":
                     return self._json(200, engine.update_task_curl(
-                        task_id, body.get("curl_text", ""), body.get("cookie_env") or "QA_COOKIE"))
+                        task_id, body.get("curl_text", ""), body.get("cookie_env") or "QA_COOKIE",
+                        self._current_actor()))
                 if action == "settings":
                     return self._json(200, engine.update_task_settings(task_id, body))
                 if action == "manual-review":

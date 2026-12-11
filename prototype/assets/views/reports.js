@@ -1,17 +1,21 @@
 import { S } from '../lib/state.js';
-import { esc, reportUrl } from '../lib/core.js';
+import { esc } from '../lib/core.js';
 import { paginate, renderPager } from '../lib/pager.js';
 
-function renderReports(tasks){
+function reportLink(item,download){
+  const q=download?'&download=1':'';
+  return '/reports/'+encodeURIComponent(item.publication_id)+'/report?t='+encodeURIComponent(String(item.published_at||''))+q;
+}
+function renderReports(pubs){
   const el=document.getElementById('reportList');if(!el)return;
-  const done=(tasks||[]).filter(t=>!t.deleted_at&&!t.archived_at&&t.state==='DONE')
-    .sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
-  const page=paginate(done,S.PAGE.reports);
+  const list=(pubs||[]).filter(x=>!x.revoked_at)
+    .sort((a,b)=>String(b.published_at||'').localeCompare(String(a.published_at||'')));
+  const page=paginate(list,S.PAGE.reports);
   el.innerHTML=page.items.map(t=>`<div class="rpt"><div class="ic">▤</div>
-    <div class="info"><b>${esc(t.title)}</b><div>判卷标准：${esc(t.profile)} · 通过 ${t.passed}/${t.case_count}</div></div>
-    <div class="acts"><a class="btn ghost" href="${reportUrl(t.task_id)}" target="_blank">打开报告</a>
-    <a class="btn" href="${reportUrl(t.task_id,true)}" download>下载报告</a></div></div>`).join('');
-  if(!page.items.length)el.innerHTML='<div class="muted">暂无已完成报告。任务跑完后会自动出现在这里。</div>';
+    <div class="info"><b>${esc(t.title||t.task_id)}</b><div>判卷标准：${esc(t.profile)} · 通过率 ${esc(t.pass_rate)} · ${esc(t.case_count)} 题 · 发布人 ${esc(t.publisher||'')}</div></div>
+    <div class="acts"><a class="btn ghost" href="${reportLink(t,false)}" target="_blank">打开报告</a>
+    <a class="btn" href="${reportLink(t,true)}" download>下载报告</a></div></div>`).join('');
+  if(!page.items.length)el.innerHTML='<div class="muted">暂无已发布报告。请在已完成任务详情中发布。</div>';
   renderPager('reportPager',page,{view:'reports',sizes:[5,10,20]});
 }
 

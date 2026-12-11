@@ -56,8 +56,33 @@ def _save():
         pass
 
 
+def scoped_id(owner, credential_id):
+    """按用户命名空间隔离凭证；local 保持旧格式以兼容历史任务。"""
+    owner = str(owner or "local")
+    cid = str(credential_id or "default")
+    return cid if owner == "local" else "%s::%s" % (owner, cid)
+
+
 def _key(env_name, credential_id):
     return (str(env_name or "QA_COOKIE").upper(), str(credential_id or "default"))
+
+
+def list_credentials(owner=None, include_all=False):
+    with _LOCK:
+        rows = [
+            {
+                "env": key[0], "credential_id": key[1],
+                "cookie_names": sorted(rec.get("cookies", {}).keys()),
+                "cookie_count": len(rec.get("cookies", {})),
+                "csrf_found": bool(rec.get("csrf")),
+                "created_at": rec.get("created_at", ""),
+            }
+            for key, rec in sorted(_STORE.items())
+        ]
+    if include_all or not owner or owner == "local":
+        return [r for r in rows if "::" not in r["credential_id"]]
+    prefix = str(owner) + "::"
+    return [r for r in rows if r["credential_id"].startswith(prefix)]
 
 
 def put(env_name, credential_id, parsed):
@@ -107,21 +132,6 @@ def env_for(env_name, credential_id):
         else:
             out[env + "_CSRF"] = rec["csrf"]
     return out
-
-
-def list_credentials():
-    with _LOCK:
-        return [
-            {
-                "env": key[0],
-                "credential_id": key[1],
-                "cookie_names": sorted(rec.get("cookies", {}).keys()),
-                "cookie_count": len(rec.get("cookies", {})),
-                "csrf_found": bool(rec.get("csrf")),
-                "created_at": rec.get("created_at", ""),
-            }
-            for key, rec in sorted(_STORE.items())
-        ]
 
 
 def delete(env_name, credential_id):

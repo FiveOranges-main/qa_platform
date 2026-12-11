@@ -47,6 +47,74 @@ def _expand(value, root: Path):
     return str(p.resolve()) if p.exists() or p.parent.exists() else str(p)
 
 
+def _env_bool(name, default):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _apply_env_overrides(cfg, root: Path):
+    """部署时环境变量优先，避免上线改配置文件或代码。"""
+    runtime = cfg["runtime"]
+    runtime["use_builtin_adapters"] = _env_bool(
+        "QA_USE_BUILTIN_ADAPTERS", runtime.get("use_builtin_adapters", True))
+    runtime["allow_local_skills"] = _env_bool(
+        "QA_ALLOW_LOCAL_SKILLS", runtime.get("allow_local_skills", False))
+
+    paths = cfg["paths"]
+    for key, env in (("runs", "QA_RUNS_DIR"), ("profiles", "QA_PROFILES_DIR"),
+                     ("assets", "QA_ASSETS_DIR"), ("prototype", "QA_PROTOTYPE_DIR"),
+                     ("db", "QA_DB_PATH")):
+        if os.environ.get(env):
+            paths[key] = os.environ[env]
+    if os.environ.get("QA_CONFIG_ADAPTERS_DIR"):
+        cfg["adapters"]["config"] = os.environ["QA_CONFIG_ADAPTERS_DIR"]
+
+    execution = cfg["execution"]
+    for key, env in (("gap_seconds", "QA_GAP_SECONDS"), ("fail_limit", "QA_FAIL_LIMIT"),
+                     ("probe_interval", "QA_PROBE_INTERVAL"),
+                     ("watchdog_max_retries", "QA_WATCHDOG_MAX_RETRIES"),
+                     ("lock_ttl_seconds", "QA_LOCK_TTL_SECONDS"),
+                     ("lock_wait_seconds", "QA_LOCK_WAIT_SECONDS")):
+        if os.environ.get(env):
+            try:
+                execution[key] = int(os.environ[env])
+            except ValueError:
+                pass
+
+    model = cfg["model"]
+    for key, env in (("provider", "QA_MODEL_PROVIDER"), ("api_url", "QA_MODEL_API_URL"),
+                     ("api_key_env", "QA_MODEL_API_KEY_ENV"), ("name", "QA_MODEL_NAME"),
+                     ("version", "QA_MODEL_VERSION"), ("timeout", "QA_MODEL_TIMEOUT"),
+                     ("anchors_file", "QA_ANCHORS_FILE"),
+                     ("anchor_batch_size", "QA_ANCHOR_BATCH_SIZE"),
+                     ("judge_batch_size", "QA_JUDGE_BATCH_SIZE"),
+                     ("retry_limit", "QA_MODEL_RETRY_LIMIT"),
+                     ("retry_backoff_seconds", "QA_MODEL_RETRY_BACKOFF")):
+        if os.environ.get(env):
+            model[key] = os.environ[env]
+    if os.environ.get("QA_MODEL_TEMPERATURE"):
+        try:
+            model["temperature"] = float(os.environ["QA_MODEL_TEMPERATURE"])
+        except ValueError:
+            pass
+
+    server = cfg["server"]
+    if os.environ.get("QA_SERVER_HOST"):
+        server["host"] = os.environ["QA_SERVER_HOST"]
+    if os.environ.get("QA_SERVER_PORT"):
+        try:
+            server["port"] = int(os.environ["QA_SERVER_PORT"])
+        except ValueError:
+            pass
+    if os.environ.get("QA_API_TOKEN"):
+        server["api_token"] = os.environ["QA_API_TOKEN"]
+    if os.environ.get("QA_ALLOWED_ORIGINS"):
+        server["allowed_origins"] = [x.strip() for x in
+                                     os.environ["QA_ALLOWED_ORIGINS"].split(",") if x.strip()]
+
+
 def _load_env_file(root: Path):
     """加载本地临时 env 文件；已存在的环境变量优先，不覆盖。"""
     path = root / "config" / "local.env"
@@ -106,6 +174,7 @@ def load_config() -> dict:
     cfg["execution"].setdefault("probe_interval", int(os.environ.get("QA_PROBE_INTERVAL", "60")))
     cfg["execution"].setdefault("watchdog_max_retries", int(os.environ.get("QA_WATCHDOG_MAX_RETRIES", "3")))
     cfg["execution"].setdefault("lock_ttl_seconds", int(os.environ.get("QA_LOCK_TTL_SECONDS", "300")))
+    cfg["execution"].setdefault("lock_wait_seconds", int(os.environ.get("QA_LOCK_WAIT_SECONDS", "60")))
 
     cfg.setdefault("model", {})
     cfg["model"].setdefault("provider", os.environ.get("QA_MODEL_PROVIDER", "openai"))
@@ -117,6 +186,9 @@ def load_config() -> dict:
     cfg["model"].setdefault("timeout", int(os.environ.get("QA_MODEL_TIMEOUT", "120")))
     cfg["model"].setdefault("anchors_file", os.environ.get("QA_ANCHORS_FILE", str(root / "config" / "anchors.json")))
     cfg["model"].setdefault("anchor_batch_size", int(os.environ.get("QA_ANCHOR_BATCH_SIZE", "5")))
+    cfg["model"].setdefault("judge_batch_size", int(os.environ.get("QA_JUDGE_BATCH_SIZE", "0")))
+    cfg["model"].setdefault("retry_limit", int(os.environ.get("QA_MODEL_RETRY_LIMIT", "2")))
+    cfg["model"].setdefault("retry_backoff_seconds", float(os.environ.get("QA_MODEL_RETRY_BACKOFF", "1")))
 
     cfg.setdefault("server", {})
     cfg["server"].setdefault("host", os.environ.get("QA_SERVER_HOST", "127.0.0.1"))
@@ -136,7 +208,20 @@ def load_config() -> dict:
             continue
         # 只有 anchors_file 是路径；模型地址、模型名、环境变量名不能被路径化。
         cfg["model"][k] = _expand(v, root) if k == "anchors_file" else _sub_env(v)
+    cfg["server"]["host"] = _sub_env(cfg["server"].get("host")) or "127.0.0.1"
+    cfg["server"]["port"] = _sub_env(cfg["server"].get("port")) or "8765"
+    try:
+        cfg["server"]["port"] = int(cfg["server"]["port"])
+    except (TypeError, ValueError):
+        cfg["server"]["port"] = 8765
     cfg["server"]["api_token"] = _sub_env(cfg["server"].get("api_token"))
+    _apply_env_overrides(cfg, root)
+    for section in ("paths", "adapters"):
+        for k, v in list(cfg[section].items()):
+            if isinstance(v, str):
+                cfg[section][k] = _expand(v, root)
+    if cfg["model"].get("anchors_file"):
+        cfg["model"]["anchors_file"] = _expand(cfg["model"]["anchors_file"], root)
     return cfg
 
 

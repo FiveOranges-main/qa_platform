@@ -51,6 +51,9 @@ def init_db():
           report_path TEXT,
           request_id TEXT,
           title TEXT,
+          owner TEXT DEFAULT 'local',
+          stage TEXT DEFAULT '',
+          generation INTEGER DEFAULT 0,
           archived_at TEXT,
           deleted_at TEXT
         );
@@ -86,6 +89,20 @@ def init_db():
           payload TEXT NOT NULL,
           created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS report_publications(
+          publication_id TEXT PRIMARY KEY,
+          task_id TEXT NOT NULL,
+          owner TEXT,
+          publisher TEXT,
+          title TEXT,
+          profile TEXT,
+          pass_rate TEXT,
+          case_count INTEGER DEFAULT 0,
+          report_path TEXT,
+          include_answers INTEGER DEFAULT 0,
+          published_at TEXT,
+          revoked_at TEXT
+        );
         CREATE TABLE IF NOT EXISTS model_runs(
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           task_id TEXT NOT NULL,
@@ -104,6 +121,14 @@ def init_db():
                           ("archived_at", "TEXT"), ("deleted_at", "TEXT")):
             if col not in task_cols:
                 conn.execute("ALTER TABLE tasks ADD COLUMN %s %s" % (col, decl))
+        if "owner" not in task_cols:
+            conn.execute("ALTER TABLE tasks ADD COLUMN owner TEXT DEFAULT 'local'")
+            conn.execute("UPDATE tasks SET owner='local' WHERE owner IS NULL OR owner=''")
+        if "stage" not in task_cols:
+            conn.execute("ALTER TABLE tasks ADD COLUMN stage TEXT")
+            conn.execute("UPDATE tasks SET stage=state WHERE stage IS NULL OR stage=''")
+        if "generation" not in task_cols:
+            conn.execute("ALTER TABLE tasks ADD COLUMN generation INTEGER DEFAULT 0")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_request_id "
                      "ON tasks(request_id) WHERE request_id IS NOT NULL")
         conn.execute("DELETE FROM account_locks WHERE expires_at IS NOT NULL AND expires_at < ?",
@@ -126,23 +151,26 @@ def _row(row):
 
 def save_task(task_id, state, profile=None, mode=None, target=None, account=None,
               error=None, payload=None, retry_after=None, watchdog_retries=None,
-              report_path=None, request_id=None, title=None):
+              report_path=None, request_id=None, title=None, owner=None,
+              stage=None, generation=None):
     with _LOCK, connect() as conn:
         row = conn.execute("SELECT * FROM tasks WHERE task_id=?", (task_id,)).fetchone()
         created = row["created_at"] if row else now()
         if row is None:
             conn.execute(
-                "INSERT INTO tasks(task_id,state,profile,mode,target,account,created_at,updated_at,error,payload,retry_after,watchdog_retries,report_path,request_id,title) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO tasks(task_id,state,profile,mode,target,account,created_at,updated_at,error,payload,retry_after,watchdog_retries,report_path,request_id,title,owner,stage,generation) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (task_id, state, profile, mode, target, account, created, now(), error,
                  json.dumps(payload or {}, ensure_ascii=False), retry_after,
-                 watchdog_retries or 0, report_path, request_id, title))
+                 watchdog_retries or 0, report_path, request_id, title, owner or 'local',
+                 stage or state, generation or 0))
         else:
             fields = {"state": state, "updated_at": now()}
             for k, v in (("profile", profile), ("mode", mode), ("target", target),
                          ("account", account), ("error", error), ("retry_after", retry_after),
                          ("report_path", report_path), ("request_id", request_id),
-                         ("title", title)):
+                         ("title", title), ("owner", owner), ("stage", stage),
+                         ("generation", generation)):
                 if v is not None:
                     fields[k] = v
             if payload is not None:
@@ -162,7 +190,7 @@ def find_by_request_id(request_id):
 
 def update_task_fields(task_id, fields):
     allowed = {"state", "archived_at", "deleted_at", "error", "updated_at", "title",
-               "retry_after", "report_path"}
+               "retry_after", "report_path", "owner", "stage", "generation"}
     data = {k: v for k, v in (fields or {}).items() if k in allowed}
     if not data:
         return
@@ -172,9 +200,52 @@ def update_task_fields(task_id, fields):
                      tuple(data.values()) + (task_id,))
 
 
+def save_report_publication(publication):
+    data = dict(publication or {})
+    with _LOCK, connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO report_publications("
+            "publication_id,task_id,owner,publisher,title,profile,pass_rate,case_count,"
+            "report_path,include_answers,published_at,revoked_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (data.get("publication_id"), data.get("task_id"), data.get("owner"),
+             data.get("publisher"), data.get("title"), data.get("profile"),
+             data.get("pass_rate"), int(data.get("case_count") or 0),
+             data.get("report_path"), int(bool(data.get("include_answers"))),
+             data.get("published_at") or now(), data.get("revoked_at")))
+
+
+def list_report_publications(task_id=None, include_revoked=False):
+    sql = "SELECT * FROM report_publications"
+    clauses, params = [], []
+    if task_id:
+        clauses.append("task_id=?")
+        params.append(task_id)
+    if not include_revoked:
+        clauses.append("revoked_at IS NULL")
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY published_at DESC"
+    with _LOCK, connect() as conn:
+        return [_row(r) for r in conn.execute(sql, params)]
+
+
+def get_report_publication(publication_id):
+    with _LOCK, connect() as conn:
+        return _row(conn.execute(
+            "SELECT * FROM report_publications WHERE publication_id=?", (publication_id,)).fetchone())
+
+
+def revoke_report_publication(publication_id):
+    with _LOCK, connect() as conn:
+        conn.execute("UPDATE report_publications SET revoked_at=? WHERE publication_id=?",
+                     (now(), publication_id))
+
+
 def purge_task(task_id):
     with _LOCK, connect() as conn:
-        for table in ("tasks", "events", "account_locks", "processes", "baselines", "model_runs"):
+        for table in ("tasks", "events", "account_locks", "processes", "baselines",
+                      "model_runs", "report_publications"):
             conn.execute("DELETE FROM %s WHERE task_id=?" % table, (task_id,))
 
 
@@ -183,9 +254,14 @@ def get_task(task_id):
         return _row(conn.execute("SELECT * FROM tasks WHERE task_id=?", (task_id,)).fetchone())
 
 
-def list_tasks():
+def list_tasks(owner=None):
     with _LOCK, connect() as conn:
-        return [_row(r) for r in conn.execute("SELECT * FROM tasks ORDER BY created_at DESC")]
+        if owner is None:
+            rows = conn.execute("SELECT * FROM tasks ORDER BY created_at DESC")
+        else:
+            rows = conn.execute(
+                "SELECT * FROM tasks WHERE owner=? ORDER BY created_at DESC", (owner,))
+        return [_row(r) for r in rows]
 
 
 def event(task_id, state, name, detail=""):

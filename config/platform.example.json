@@ -25,7 +25,8 @@
     "fail_limit": 3,
     "probe_interval": 60,
     "watchdog_max_retries": 3,
-    "lock_ttl_seconds": 300
+    "lock_ttl_seconds": 300,
+    "lock_wait_seconds": 60
   },
   "model": {
     "provider": "openai",
@@ -35,12 +36,15 @@
     "version": "${QA_MODEL_VERSION:-deepseek-v4.1-flash}",
     "temperature": 0,
     "timeout": 120,
+    "judge_batch_size": 0,
+    "retry_limit": 2,
+    "retry_backoff_seconds": 1,
     "anchors_file": "config/anchors.json",
     "anchor_batch_size": 5
   },
   "server": {
-    "host": "127.0.0.1",
-    "port": 8765,
+    "host": "${QA_SERVER_HOST:-127.0.0.1}",
+    "port": "${QA_SERVER_PORT:-8765}",
     "api_token": "${QA_API_TOKEN}",
     "allowed_origins": []
   }
