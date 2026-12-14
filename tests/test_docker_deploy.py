@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_docker_files_exist():
     for name in ("Dockerfile", "docker-compose.yml", ".dockerignore",
-                 ".env.example", "docker-entrypoint.sh"):
+                 ".env.example", "docker-entrypoint.sh", "nginx.conf"):
         assert (ROOT / name).is_file(), name
 
 
@@ -28,9 +28,25 @@ def test_compose_has_persistent_volumes_and_healthcheck():
     assert "./data/runs:/app/runs" in text
     assert "./data/profiles:/app/profiles" in text
     assert "./data/config:/app/config" in text
-    assert "QA_SERVER_PORT: ${QA_SERVER_PORT:-8765}" in text
+    assert "QA_SERVER_PORT: 8765" in text
     assert "QA_MODEL_API_URL: ${QA_MODEL_API_URL:-}" in text
+    assert "QA_DATABASE_BACKEND: postgres" in text
+    assert "postgres:16-alpine" in text
+    assert "nginx:1.27-alpine" in text
+    assert "./data/postgres:/var/lib/postgresql/data" in text
+    assert "expose:" in text
     assert "healthcheck:" in text
+
+
+def test_only_front_publishes_port():
+    text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    front = text.split("  front:", 1)[1].split("  qa-platform:", 1)[0]
+    qa = text.split("  qa-platform:", 1)[1].split("  postgres:", 1)[0]
+    postgres = text.split("  postgres:", 1)[1].split("  migrate:", 1)[0]
+    assert "ports:" in front
+    assert "ports:" not in qa
+    assert "ports:" not in postgres
+    assert "proxy_pass http://qa-platform:8765" in (ROOT / "nginx.conf").read_text(encoding="utf-8")
 
 
 def test_dockerignore_excludes_local_secrets_and_data():

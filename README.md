@@ -29,13 +29,20 @@
 
 代码使用 Python 标准库实现，推荐 Python 3.10+，当前验证环境为 Python 3.12。
 
-运行平台不需要第三方依赖；开发测试需要 `pytest`：
+依赖通过 `requirements.txt` 安装：
 
 ```powershell
 python -m pip install -r requirements.txt
 ```
 
-不依赖 `pyyaml`、`flask`、`fastapi`、`requests`。
+包含：
+
+```text
+pytest             开发测试
+psycopg[binary]    PostgreSQL 后端驱动
+```
+
+默认本地启动仍使用 SQLite；Docker Compose 部署使用 PostgreSQL。不依赖 `pyyaml`、`flask`、`fastapi`、`requests`。
 
 ### 内置适配器
 
@@ -120,10 +127,22 @@ python scripts/manage_users.py reset <用户名>
 ```
 
 命令会交互式要求输入新密码；密码只在本地写入 `config/users.json`，不会进入 Git。
+
+其他变量：
+
+| 变量 | 用途 |
+|---|---|
 | `QA_MODEL_VERSION` | 模型版本，可选 |
 | `QA_ASSISTANT_REF` | 被测助手标识，可选；也可从 cURL 解析 |
 | `QA_SERVER_HOST` | 服务监听地址，默认 `127.0.0.1` |
 | `QA_SERVER_PORT` | 服务端口，默认 `8765` |
+| `QA_DATABASE_BACKEND` | 数据库后端：`sqlite`（默认）或 `postgres` |
+| `QA_DATABASE_URL` | PostgreSQL 连接串，使用 postgres 后端时必填 |
+| `FRONT_BIND_HOST` | Compose front 对外绑定地址，默认 `127.0.0.1` |
+| `FRONT_HOST_PORT` | Compose front 对外端口，默认 `8765` |
+| `POSTGRES_DB` | Compose PostgreSQL 数据库名 |
+| `POSTGRES_USER` | Compose PostgreSQL 用户名 |
+| `POSTGRES_PASSWORD` | Compose PostgreSQL 密码 |
 | `QA_API_TOKEN` | 兼容旧脚本的服务端 API Token；界面不再提供输入框，日常使用用户账号登录 |
 | `QA_ALLOWED_ORIGINS` | CORS 白名单，逗号分隔；为空表示只允许同源 |
 | `QA_LOCK_TTL_SECONDS` | 账号锁租约秒数，默认 `300` |
@@ -226,18 +245,26 @@ Windows 也可使用：
 Dockerfile
 docker-compose.yml
 docker-entrypoint.sh
+nginx.conf
 .dockerignore
 .env.example
+```
+
+Compose 包含三个主要服务：
+
+```text
+front        nginx，唯一对外入口
+qa-platform  平台 Web + API + 后台 worker，只暴露内网 8765
+postgres     PostgreSQL 数据库，不对外暴露端口
 ```
 
 部署步骤：
 
 ```bash
 cp .env.example .env
-# 编辑 .env，填写模型 API、管理员初始密码等信息
+# 编辑 .env，填写 PostgreSQL 密码、模型 API、管理员初始密码等信息
 
-docker compose build
-docker compose up -d
+docker compose up -d --build
 ```
 
 查看状态与日志：
@@ -245,12 +272,13 @@ docker compose up -d
 ```bash
 docker compose ps
 docker compose logs -f qa-platform
+docker compose logs -f postgres
 ```
 
 健康检查：
 
 ```bash
-curl http://127.0.0.1:8765/api/health
+curl http://127.0.0.1:${FRONT_HOST_PORT:-8765}/api/health
 ```
 
 数据持久化目录：
@@ -259,9 +287,10 @@ curl http://127.0.0.1:8765/api/health
 ./data/runs       → /app/runs
 ./data/profiles   → /app/profiles
 ./data/config     → /app/config
+./data/postgres   → PostgreSQL 数据目录
 ```
 
-首次启动时，容器会自动补齐默认配置和判卷标准；已有文件不会被覆盖。
+首次启动时，PostgreSQL 自动建表；平台容器自动补齐默认配置和判卷标准。已有文件不会被覆盖。
 
 默认只绑定本机：
 
@@ -272,22 +301,27 @@ curl http://127.0.0.1:8765/api/health
 如需局域网直接访问，可在 `.env` 中设置：
 
 ```bash
-QA_BIND_HOST=0.0.0.0
+FRONT_BIND_HOST=0.0.0.0
 ```
 
-如果同机部署网关，保持 `127.0.0.1`，由网关转发到平台端口。
+如果同机部署网关，保持 `127.0.0.1`，由网关转发到 front 端口。
+
+如已有旧 SQLite 数据，可先执行迁移：
+
+```bash
+docker compose --profile migrate run --rm migrate
+```
 
 更新流程：
 
 ```bash
 git pull origin main
-docker compose build
-docker compose up -d
+docker compose up -d --build
 ```
 
 容器重建不会丢失挂载目录中的数据。
 
-当前 Docker 部署形态是单实例、单后台 worker，不适合直接开多个副本。
+当前 Docker 部署形态是单实例 Web + 单后台 worker + PostgreSQL，不适合直接开多个 worker 副本。
 
 ---
 

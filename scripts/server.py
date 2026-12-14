@@ -224,6 +224,7 @@ class Handler(BaseHTTPRequestHandler):
                 key_env = model.get("api_key_env") or "QA_MODEL_API_KEY"
                 return self._json(200, {
                     "ok": True,
+                    "database": store.backend_name(),
                     "tasks": len(store.list_tasks()),
                     "model_configured": bool(model.get("api_url") and os.environ.get(key_env)),
                     "model_name": model.get("name", ""),

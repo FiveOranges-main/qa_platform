@@ -15,7 +15,7 @@ QA Platform 已从本地脚本和静态原型演进为可在公司可信内网�
 
 ```text
 REST 服务
-SQLite 状态机
+PostgreSQL / SQLite 状态机
 后台 worker
 profile 驱动判定
 binary / score 报告
@@ -30,8 +30,8 @@ binary / score 报告
 
 ```text
 公司内部可信测试环境
-单实例部署
-SQLite + 本地持久化目录
+front + qa-platform + postgres 组合部署
+PostgreSQL 状态库 + 本地报告目录
 不面向公网
 不假设存在恶意攻击者
 ```
@@ -64,7 +64,7 @@ scripts/platform_engine.py
   ├──────────────┬──────────────┐
   ▼              ▼              ▼
 platform_store  runs/<task_id>/  adapters
-SQLite 状态      JSON / HTML    采集 / 取数 / 报告规则
+PostgreSQL/SQLite JSON / HTML    采集 / 取数 / 报告规则
   │
   ▼
 模型 API（openai / azure / generic）
@@ -94,7 +94,7 @@ data.json → truth/cases → expansion_diff → cases.json
 |---|---|
 | `scripts/server.py` | HTTP 路由、静态页面、用户会话、任务 API、报告 API、审计 |
 | `scripts/platform_engine.py` | 状态机、后台 worker、任务编排、报告发布、模型调用 |
-| `scripts/platform_store.py` | SQLite 表、任务、事件、账号锁、审计、报告发布记录 |
+| `scripts/platform_store.py` | SQLite/PostgreSQL 适配、任务、事件、账号锁、审计、报告发布记录 |
 | `scripts/platform_config.py` | 配置与环境变量覆盖、路径展开、适配器路径解析 |
 | `scripts/credential_store.py` | 本机凭证文件读写、按用户命名空间隔离 |
 | `scripts/user_store.py` | 本地用户、角色与密码哈希 |
@@ -504,6 +504,15 @@ manual_reviewed / rejudged / judge_source=manual
 
 ### 6.14 Docker 部署
 
+Compose 服务：
+
+```text
+front        nginx，唯一对外入口
+qa-platform  Web + API + worker，仅内网 8765
+postgres     PostgreSQL，仅内网 5432
+migrate      一次性迁移任务，按需 profile 启动
+```
+
 容器启动时 `docker-entrypoint.sh` 会：
 
 ```text
@@ -518,24 +527,39 @@ manual_reviewed / rejudged / judge_source=manual
 ./data/runs       → /app/runs
 ./data/profiles   → /app/profiles
 ./data/config     → /app/config
+./data/postgres   → PostgreSQL 数据目录
 ```
 
 当前部署形态：
 
 ```text
-单实例
+front 单入口
+单 Web 实例
 单后台 worker
-SQLite
+PostgreSQL 状态库
 本地报告目录
+```
+
+数据库迁移：
+
+```bash
+docker compose --profile migrate run --rm migrate
 ```
 
 ---
 
 ## 7. 配置与环境变量
 
-### 服务
+### 服务与数据库
 
 ```text
+QA_DATABASE_BACKEND   sqlite 或 postgres
+QA_DATABASE_URL       PostgreSQL 连接串
+FRONT_BIND_HOST       front 对外绑定地址
+FRONT_HOST_PORT       front 对外端口
+POSTGRES_DB
+POSTGRES_USER
+POSTGRES_PASSWORD
 QA_SERVER_HOST       默认 127.0.0.1；容器内应为 0.0.0.0
 QA_SERVER_PORT       默认 8765
 QA_BIND_HOST         Compose 对外绑定地址，默认 127.0.0.1
@@ -767,13 +791,12 @@ BUDGET_EXCEEDED / HTTP 500 / watchdog 真实异常场景
 2. 数据备份与恢复演练
 3. HTTPS 网关与账号接入
 4. 安全加固项
-5. PostgreSQL
-6. 对象存储
-7. KMS
-8. 多 worker / 多实例
+5. 对象存储
+6. KMS
+7. 多 worker / 多实例
 ```
 
-PostgreSQL、对象存储与 KMS 不是当前小范围上线阻断项。
+对象存储与 KMS 不是当前小范围上线阻断项。PostgreSQL 已进入当前 Compose 部署基线。
 
 ---
 
@@ -816,5 +839,5 @@ PostgreSQL、对象存储与 KMS 不是当前小范围上线阻断项。
 2. 使用 Docker Compose 部署
 3. 完成真实环境端到端验收
 4. 按第 11 节记录安全边界
-5. 规模扩大后再评估 PostgreSQL / 对象存储 / KMS
+5. 规模扩大后再评估对象存储 / KMS / 多 worker
 ```

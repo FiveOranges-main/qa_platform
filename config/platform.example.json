@@ -13,6 +13,10 @@
     "qa": "~/.workbuddy/skills/onto-qa-app-question-test",
     "data": "~/.workbuddy/skills/web-data-fetch"
   },
+  "database": {
+    "backend": "${QA_DATABASE_BACKEND:-sqlite}",
+    "url": "${QA_DATABASE_URL:-}"
+  },
   "paths": {
     "runs": "runs",
     "profiles": "profiles",

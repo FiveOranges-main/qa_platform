@@ -62,6 +62,11 @@ def _apply_env_overrides(cfg, root: Path):
     runtime["allow_local_skills"] = _env_bool(
         "QA_ALLOW_LOCAL_SKILLS", runtime.get("allow_local_skills", False))
 
+    if os.environ.get("QA_DATABASE_BACKEND"):
+        cfg["database"]["backend"] = os.environ["QA_DATABASE_BACKEND"]
+    if os.environ.get("QA_DATABASE_URL"):
+        cfg["database"]["url"] = os.environ["QA_DATABASE_URL"]
+
     paths = cfg["paths"]
     for key, env in (("runs", "QA_RUNS_DIR"), ("profiles", "QA_PROFILES_DIR"),
                      ("assets", "QA_ASSETS_DIR"), ("prototype", "QA_PROTOTYPE_DIR"),
@@ -161,6 +166,10 @@ def load_config() -> dict:
     cfg["adapters"].setdefault("report", str(root / "scripts" / "adapters" / "report"))
     cfg["adapters"].setdefault("config", str(root / "config" / "adapters"))
 
+    cfg.setdefault("database", {})
+    cfg["database"].setdefault("backend", os.environ.get("QA_DATABASE_BACKEND", "sqlite"))
+    cfg["database"].setdefault("url", os.environ.get("QA_DATABASE_URL", ""))
+
     cfg.setdefault("paths", {})
     cfg["paths"].setdefault("runs", str(root / "runs"))
     cfg["paths"].setdefault("profiles", str(root / "profiles"))
@@ -208,6 +217,9 @@ def load_config() -> dict:
             continue
         # 只有 anchors_file 是路径；模型地址、模型名、环境变量名不能被路径化。
         cfg["model"][k] = _expand(v, root) if k == "anchors_file" else _sub_env(v)
+    for k, v in list(cfg["database"].items()):
+        if isinstance(v, str):
+            cfg["database"][k] = _sub_env(v)
     cfg["server"]["host"] = _sub_env(cfg["server"].get("host")) or "127.0.0.1"
     cfg["server"]["port"] = _sub_env(cfg["server"].get("port")) or "8765"
     try:

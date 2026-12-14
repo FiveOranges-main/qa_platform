@@ -78,14 +78,14 @@ viewer  只读可见范围
 
 ### 2.5 产物分层
 
-结构化状态进入 SQLite，任务产物留在文件系统：
+结构化状态进入数据库，任务产物留在文件系统：
 
 ```text
-SQLite：任务状态、用户、事件、审计、报告发布记录
+PostgreSQL / SQLite：任务状态、用户、事件、审计、报告发布记录
 文件系统：report.html、results.json、progress.json、cases.json
 ```
 
-当前版本采用 SQLite + 本地持久化目录。PostgreSQL、对象存储和 KMS 属于后续可选演进。
+本地直接启动默认 SQLite；Docker Compose 部署默认 PostgreSQL。对象存储和 KMS 属于后续可选演进。
 
 ### 2.6 配置外置
 
@@ -129,7 +129,7 @@ scripts/platform_engine.py
   ├──────────────────────┬──────────────────────┐
   ▼                      ▼                      ▼
 platform_store.py      runs/<task_id>/         adapters
-SQLite 状态与审计       任务产物与报告快照       采集/取数/报告规则
+PostgreSQL/SQLite      任务产物与报告快照       采集/取数/报告规则
   │
   ▼
 模型 API（openai / azure / generic）
@@ -138,9 +138,10 @@ SQLite 状态与审计       任务产物与报告快照       采集/取数/报
 当前推荐部署形态：
 
 ```text
-单个 Docker Compose 服务
-Web 服务与后台 worker 在同一进程内运行
-SQLite 与 runs/ 通过 volume 持久化
+front / qa-platform / postgres 三个 Docker Compose 服务
+front 是唯一对外入口
+Web 服务与后台 worker 在 qa-platform 同一进程内运行
+PostgreSQL、runs/、profiles/、config/ 通过 volume 持久化
 ```
 
 当前版本不按多副本设计。
@@ -498,8 +499,18 @@ QA_ALLOWED_ORIGINS
 Dockerfile
 docker-compose.yml
 docker-entrypoint.sh
+nginx.conf
 .dockerignore
 .env.example
+```
+
+Compose 服务：
+
+```text
+front        nginx，唯一对外入口
+qa-platform  Web + API + worker，仅内网 8765
+postgres     PostgreSQL，仅内网 5432
+migrate      一次性迁移任务，按需 profile 启动
 ```
 
 持久化目录：
@@ -508,6 +519,7 @@ docker-entrypoint.sh
 ./data/runs       → /app/runs
 ./data/profiles   → /app/profiles
 ./data/config     → /app/config
+./data/postgres   → PostgreSQL 数据目录
 ```
 
 启动初始化脚本会在挂载目录为空时复制默认配置和 profile，不覆盖已有文件。
@@ -515,22 +527,19 @@ docker-entrypoint.sh
 ### 9.3 当前部署边界
 
 ```text
-单实例
+单 Web 实例
 单后台 worker
-SQLite
+PostgreSQL 状态库
 本地报告目录
 ```
 
-多副本、PostgreSQL、对象存储和 KMS 属于后续演进，不在当前设计基线内。
+对象存储和 KMS 属于后续演进，不在当前设计基线内。
 
 ---
 
 ## 10. 后续演进方向
 
 ```text
-PostgreSQL
-  替代 SQLite，支持多进程与规范备份
-
 对象存储
   替代本地报告目录，支持多实例与生命周期归档
 
