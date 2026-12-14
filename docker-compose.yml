@@ -1,0 +1,36 @@
+services:
+  qa-platform:
+    build: .
+    image: qa-platform:latest
+    container_name: qa-platform
+    restart: unless-stopped
+    environment:
+      QA_SERVER_HOST: 0.0.0.0
+      QA_SERVER_PORT: ${QA_SERVER_PORT:-8765}
+      QA_MODEL_PROVIDER: ${QA_MODEL_PROVIDER:-openai}
+      QA_MODEL_API_URL: ${QA_MODEL_API_URL:-}
+      QA_MODEL_API_KEY: ${QA_MODEL_API_KEY:-}
+      QA_MODEL_NAME: ${QA_MODEL_NAME:-deepseek-v4.1-flash}
+      QA_MODEL_VERSION: ${QA_MODEL_VERSION:-deepseek-v4.1-flash}
+      QA_ADMIN_USER: ${QA_ADMIN_USER:-}
+      QA_ADMIN_PASSWORD: ${QA_ADMIN_PASSWORD:-}
+      QA_RUNS_DIR: /app/runs
+      QA_PROFILES_DIR: /app/profiles
+      QA_DB_PATH: /app/runs/platform.sqlite3
+      QA_JUDGE_BATCH_SIZE: ${QA_JUDGE_BATCH_SIZE:-0}
+      QA_MODEL_RETRY_LIMIT: ${QA_MODEL_RETRY_LIMIT:-2}
+      QA_MODEL_RETRY_BACKOFF: ${QA_MODEL_RETRY_BACKOFF:-1}
+      QA_LOCK_WAIT_SECONDS: ${QA_LOCK_WAIT_SECONDS:-60}
+      QA_ALLOWED_ORIGINS: ${QA_ALLOWED_ORIGINS:-}
+    ports:
+      - "${QA_BIND_HOST:-127.0.0.1}:${QA_HOST_PORT:-8765}:${QA_SERVER_PORT:-8765}"
+    volumes:
+      - ./data/runs:/app/runs
+      - ./data/profiles:/app/profiles
+      - ./data/config:/app/config
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:'+__import__('os').environ.get('QA_SERVER_PORT','8765')+'/api/health',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
