@@ -212,11 +212,82 @@ Windows 也可使用：
 
 | 视图 | 作用 |
 |---|---|
-| 总览 | 任务数、通过率、最近任务、快速开始 |
+| 总览 | 任务数、通过率、最近任务 |
 | 任务中心 | 任务状态、批量操作、重跑、详情抽屉、用例结果 |
-| 报告中心 | 已完成任务的报告入口 |
-| Profile 管理 | 查看/编辑/删除判卷标准，保存为新版本 |
+| 报告中心 | 已发布报告快照的浏览和下载入口 |
+| 判卷标准 | 查看/编辑/删除判卷标准，保存为新版本 |
 | 新建任务 | 创建 run_only / expand_and_run 任务 |
+
+### 4.1 Docker Compose 部署
+
+仓库提供：
+
+```text
+Dockerfile
+docker-compose.yml
+docker-entrypoint.sh
+.dockerignore
+.env.example
+```
+
+部署步骤：
+
+```bash
+cp .env.example .env
+# 编辑 .env，填写模型 API、管理员初始密码等信息
+
+docker compose build
+docker compose up -d
+```
+
+查看状态与日志：
+
+```bash
+docker compose ps
+docker compose logs -f qa-platform
+```
+
+健康检查：
+
+```bash
+curl http://127.0.0.1:8765/api/health
+```
+
+数据持久化目录：
+
+```text
+./data/runs       → /app/runs
+./data/profiles   → /app/profiles
+./data/config     → /app/config
+```
+
+首次启动时，容器会自动补齐默认配置和判卷标准；已有文件不会被覆盖。
+
+默认只绑定本机：
+
+```text
+127.0.0.1:8765
+```
+
+如需局域网直接访问，可在 `.env` 中设置：
+
+```bash
+QA_BIND_HOST=0.0.0.0
+```
+
+如果同机部署网关，保持 `127.0.0.1`，由网关转发到平台端口。
+
+更新流程：
+
+```bash
+git pull origin main
+docker compose build
+docker compose up -d
+```
+
+容器重建不会丢失挂载目录中的数据。
+
+当前 Docker 部署形态是单实例、单后台 worker，不适合直接开多个副本。
 
 ---
 
@@ -376,7 +447,7 @@ Excel 中若含评判标准列，平台会优先按表内标准判卷；五个�
 | POST | `/api/users/<username>/delete` | 删除用户（管理员） |
 | GET | `/api/audit` | 查询操作审计（管理员） |
 | GET | `/api/bootstrap` | 前端启动数据：任务、判卷标准、模型状态、权限和首屏用例 |
-| POST | `/api/credentials/import` | 从 cURL 导入 Cookie/CSRF（仅内存） |
+| POST | `/api/credentials/import` | 从 cURL 导入 Cookie/CSRF，脱敏持久化到本机凭证文件 |
 | POST | `/api/cases/import` | 上传 Excel 并解析为标准 cases 数组 |
 | GET | `/api/credentials` | 查看已导入凭证的脱敏摘要 |
 | POST | `/api/credentials/clear` | 清空内存凭证 |
@@ -404,19 +475,19 @@ Excel 中若含评判标准列，平台会优先按表内标准判卷；五个�
 | POST | `/api/profiles/delete` | 删除未被任务使用的判卷标准 |
 | POST | `/api/profiles` | 保存 profile 新版本 |
 
-启用 `QA_API_TOKEN` 后，除 `/api/health` 和静态页面外，所有接口和报告都需要携带：
+日常使用以本地用户会话为准。兼容旧脚本时可设置 `QA_API_TOKEN`，此时脚本请求需要携带：
 
 ```text
 Authorization: Bearer <QA_API_TOKEN>
 ```
 
-报告链接也可用 query 参数：
+任务报告兼容 query 参数：
 
 ```text
 /tasks/<id>/report?token=<QA_API_TOKEN>
 ```
 
-前端顶部的 Token 输入框会保存到浏览器 `localStorage`，后续请求自动携带。
+前端不再提供 API Token 输入框；浏览器使用登录会话，不会读取或保存 API Token。
 
 确认示例：
 
@@ -611,7 +682,7 @@ COLLECTING 采集中 / SCORING 判定中 / REPORTING 报告中 / DONE 已完成
 PAUSED 已暂停 / FAILED 失败 / CANCELLED 已取消
 ```
 
-总览每 3 秒自动刷新任务状态、已采集数和已判定数；操作反馈使用页面内提示，不再弹 `alert`。总览布局保持不变。
+任务列表每 15 秒自动刷新任务状态、已采集数和已判定数；操作反馈使用页面内提示，不再弹 `alert`。总览布局保持不变。
 
 注意：
 
@@ -712,15 +783,16 @@ CGRK99999：返回最接近的 CGRK09999 → 应判不通过
 
 ## 12. 当前限制
 
-代码层面的主要缺口已补齐：前端闸门操作、重启恢复、API Token 鉴权、子进程取消、账号锁租约、任务详情动态化、profile 版本索引、模型 provider adapter 均已实现。
+代码层面已具备小范围内网使用所需的基础能力：任务接入与闸门、重启恢复、用户与会话、任务归属、最小审计、子进程取消、账号锁租约、重跑代次、报告发布快照、模型重试与分批、Docker Compose 部署均已实现。
 
 剩余主要是环境/数据依赖：
 
-- Cookie 只存内存，服务重启后需重新粘贴 cURL。
+- Cookie 保存在本机凭证文件，服务重启后可恢复；更换部署目录或清理 `data/runs` 后需要重新粘贴 cURL。
 - 默认锚题集已内置，但多轮对话/其他题型需要按 profile 另行扩充。
-- 真采集、取数拓展和模型判读需要真实凭证，仓库内未做线上实跑。
+- 模型适配器已联调；线上 Cookie、K3 取数和真实业务批次仍需在实际环境验收。
 - 原始 score 报告缺失，无法做逐字无损验收。
 - `BUDGET_EXCEEDED` / HTTP 500 / watchdog 需要真实异常场景验证。
-- 生产部署仍建议补数据库备份、审计日志和对外 HTTPS 网关。
+- 当前部署形态为单实例 SQLite + 本地持久化目录；多副本、PostgreSQL、对象存储和 KMS 属于后续演进。
+- 安全加固边界见 [`HANDOFF.md`](./HANDOFF.md)，当前版本适用于公司可信内网测试环境。
 
 更详细的技术交接见 [`HANDOFF.md`](./HANDOFF.md)。

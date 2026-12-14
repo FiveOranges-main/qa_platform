@@ -1,200 +1,207 @@
 # QA Platform 技术交接文件
 
-交接日期：2026-12-02  
-适用仓库：`d:\杂件\智渊\WorkBuddy\qa_platform`  
-设计依据：`DESIGN.md`  
+交接日期：2026-12-14
+适用仓库：项目根目录
+当前设计基线：`DESIGN.md`
 使用说明：`README.md`
 
 ---
 
-## 1. 一句话现状
+## 1. 当前状态
 
-平台已从“本地脚本 + 静态原型”推进为可运行的 profile 驱动测试平台：REST 服务、SQLite 状态机、后台队列、binary/score 报告、模型判读、取数拓展、人工闸门和前端联动均已落地。
+QA Platform 已从本地脚本和静态原型演进为可在公司可信内网小范围使用的测试平台。
 
-HANDOFF 第一版列出的代码层缺口已全部补齐：真正新增 Profile、前端闸门操作、服务重启恢复、API Token 鉴权、子进程取消、账号锁租约、任务详情动态化、模型 provider adapter 和 profile 版本索引均已实现。
-
-剩余主要是真实环境验证：线上 Cookie、K3 取数、模型 API Key、锚题集和原始 score 报告。
-
----
-
-## 2. 实现范围
-
-### 已完成
-
-| 模块 | 状态 | 说明 |
-|---|---|---|
-| 通用配置 | 完成 | 去掉本机绝对路径；skill 路径、模型、服务端口均可配置 |
-| cURL 凭证交互 | 完成 | 粘贴 cURL 自动解析 Cookie/CSRF；脱敏 cURL 落盘；凭证仅存内存 |
-| profile 双版加载 | 完成 | `.json` 为 sha256 规范来源；无 pyyaml 也能跑 |
-| profile 冻结 | 完成 | 创建任务写 `profile_sha256`，渲染时校验 |
-| binary 报告 | 完成 | 保持原有无损输出，仅新增重判标记 |
-| score 报告 | 完成 | 标准表、五维明细、扣分分布、干净参照；三段纯加法注入 |
-| 分数校验 | 完成 | 校验维度范围、extra 范围、总分、低于通过线的 issues |
-| 采集入口 | 完成 | task 独立 progress；调用前预筛未完成题 |
-| 重判工具 | 完成 | 生成待判清单、支持回填 verdict/reason 或 score 字段 |
-| 模型判读 | 完成接口层 | provider adapter：openai / azure / generic；固定 prompt/schema；temperature=0；版本记录 |
-| 取数拓展 | 完成接口层 | fetch → verify → build truth → dedup → review → merge |
-| REST 服务 | 完成 | 标准库 `http.server` + `ThreadingHTTPServer`；API Token 鉴权；CORS 白名单 |
-| 持久化 | 完成 | SQLite：tasks/events/locks/processes/baselines/model_runs |
-| 前端联动 | 完成 | 五视图接 API；闸门按钮、审核弹层、任务详情动态化；Profile 新增与历史 |
-| 服务恢复 | 完成 | 启动扫描非终态任务重新入队；`COLLECTING` 遵守 retry_after |
-| 子进程取消 | 完成 | `processes` 表记录 PID；cancel 终止子进程；阶段间检查取消状态 |
-| 账号锁 | 完成 | 租约 + 心跳 + 启动清理过期锁 |
-| profile 索引 | 完成 | `profiles/index.json` 记录版本历史、sha 和任务引用数 |
-| SSE 事件存证 | 完成 | SQLite + `events.jsonl` |
-| 跨轮次基线 | 完成 | `baseline_compare.json` + SQLite baselines |
-
-### 未完成 / 未验证
-
-见第 8 节。
-
----
-
-## 3. 架构总览
+当前已具备：
 
 ```text
-                    ┌──────────────────────┐
-                    │ prototype/index.html│
-                    └──────────┬───────────┘
-                               │ fetch
-                               ▼
-                    ┌──────────────────────┐
-                    │ scripts/server.py    │
-                    │ REST / static / report│
-                    └──────────┬───────────┘
-                               ▼
-                    ┌──────────────────────┐
-                    │ platform_engine.py   │
-                    │ 状态机 / 队列 / 编排  │
-                    └───────┬──────┬───────┘
-                            │      │
-              ┌─────────────┘      └──────────────┐
-              ▼                                   ▼
-   ┌────────────────────┐                ┌────────────────────┐
-   │ platform_store.py  │                │ runs/<task_id>/    │
-   │ SQLite 持久化       │                │ JSON / HTML 产物    │
-   └────────────────────┘                └────────────────────┘
-              │
-              ▼
-   ┌──────────────────────────────────────────────┐
-   │ 外部 skill：onto-qa-app-question-test / web-data-fetch │
-   └──────────────────────────────────────────────┘
+REST 服务
+SQLite 状态机
+后台 worker
+profile 驱动判定
+binary / score 报告
+模型判读与人工判读
+取数拓展与人工闸门
+用户、角色、任务归属与最小审计
+重跑快照、失败题稳定性、报告发布快照
+分页、localStorage 偏好、Docker Compose 部署
 ```
 
-核心原则：**每个阶段只读上一阶段产物**。
+当前版本定位：
+
+```text
+公司内部可信测试环境
+单实例部署
+SQLite + 本地持久化目录
+不面向公网
+不假设存在恶意攻击者
+```
+
+需要真实环境进一步验收的内容见第 10 节。安全加固边界见第 11 节。
+
+---
+
+## 2. 架构总览
+
+```text
+浏览器
+  │
+  ▼
+公司网关 / HTTPS（可选，推荐）
+  │
+  ▼
+scripts/server.py
+  ├─ REST API
+  ├─ 静态页面
+  ├─ 任务报告
+  └─ 已发布报告快照
+  │
+  ▼
+scripts/platform_engine.py
+  ├─ 状态机与后台 worker
+  ├─ 拓展 / 采集 / 判读 / 报告编排
+  └─ 重跑代次与账号锁控制
+  │
+  ├──────────────┬──────────────┐
+  ▼              ▼              ▼
+platform_store  runs/<task_id>/  adapters
+SQLite 状态      JSON / HTML    采集 / 取数 / 报告规则
+  │
+  ▼
+模型 API（openai / azure / generic）
+```
+
+核心数据流：
 
 ```text
 cases.json → progress.json → results.json → report.html
 ```
 
-拓展流程作为可选前置：
+拓展流程：
 
 ```text
-data.json → truth/cases → expansion_diff → cases.json → progress.json
+data.json → truth/cases → expansion_diff → cases.json
+```
+
+每个阶段只读取上一阶段产物。
+
+---
+
+## 3. 目录职责
+
+### 3.1 服务与编排
+
+| 文件 | 职责 |
+|---|---|
+| `scripts/server.py` | HTTP 路由、静态页面、用户会话、任务 API、报告 API、审计 |
+| `scripts/platform_engine.py` | 状态机、后台 worker、任务编排、报告发布、模型调用 |
+| `scripts/platform_store.py` | SQLite 表、任务、事件、账号锁、审计、报告发布记录 |
+| `scripts/platform_config.py` | 配置与环境变量覆盖、路径展开、适配器路径解析 |
+| `scripts/credential_store.py` | 本机凭证文件读写、按用户命名空间隔离 |
+| `scripts/user_store.py` | 本地用户、角色与密码哈希 |
+| `scripts/audit_store.py` | 操作审计 JSONL |
+
+### 3.2 判定、报告与用例
+
+| 文件 | 职责 |
+|---|---|
+| `scripts/render_report.py` | binary / score 报告渲染与结构校验 |
+| `scripts/profile_utils.py` | profile 双版加载、sha256、冻结校验 |
+| `scripts/model_judge.py` | 模型请求、prompt/schema、重试、分批、锚题校准 |
+| `scripts/sync_results.py` | 答案回写、逐题重判清单 |
+| `scripts/xlsx_cases.py` | Excel 用例解析 |
+| `scripts/expand_cases.py` | 拓展用例生成、diff、合并 |
+| `scripts/build_truth.py` | 从 `data.json` 构造 expected 与 trace |
+| `scripts/dedup_cases.py` | 近重复用例去重 |
+| `scripts/review_gate.py` | 审核队列与放行控制 |
+| `scripts/curl_credentials.py` | cURL 解析、Cookie/CSRF 提取、脱敏 cURL |
+
+### 3.3 内置适配器
+
+```text
+scripts/adapters/collector/collect.py
+scripts/adapters/source/
+scripts/adapters/report/rules.py
+```
+
+平台默认使用内置适配器，不再依赖本机 WorkBuddy skill。旧 skill 仅在显式开启 `runtime.allow_local_skills` 时兼容。
+
+### 3.4 前端
+
+```text
+prototype/index.html
+prototype/assets/qa.css
+prototype/assets/qa.js
+prototype/assets/lib/state.js
+prototype/assets/lib/core.js
+prototype/assets/lib/pager.js
+prototype/assets/views/tasks.js
+prototype/assets/views/detail.js
+prototype/assets/views/reports.js
+prototype/assets/views/profiles.js
+prototype/assets/views/wizard.js
+prototype/assets/views/system.js
+```
+
+前端为原生 ES Module，不引入 npm 构建链。
+
+### 3.5 配置与数据
+
+```text
+config/platform.example.json
+config/anchors.json
+config/anchors.full.json
+config/templates.example.json
+config/adapters/*.example.json
+profiles/*.json / *.yaml
+runs/
+data/
+```
+
+真实 `config/users.json`、`config/adapters/*.json`、`.env`、`runs/` 与 `data/` 不进 Git。
+
+### 3.6 部署文件
+
+```text
+Dockerfile
+docker-compose.yml
+docker-entrypoint.sh
+.dockerignore
+.env.example
 ```
 
 ---
 
-## 4. 文件职责
+## 4. 数据契约
 
-### 4.1 服务与状态机
+### 4.1 任务
 
-| 文件 | 职责 |
-|---|---|
-| `scripts/server.py` | HTTP 路由、静态文件、报告文件、JSON API |
-| `scripts/platform_engine.py` | `create_task` / `confirm_task` / `resume_task` / `_run_task` |
-| `scripts/platform_store.py` | SQLite 表、事件、账号锁、基线、模型运行记录 |
-| `scripts/platform_config.py` | 配置加载、路径解析、环境变量默认值 |
-| `scripts/curl_credentials.py` | cURL 解析、Cookie/CSRF 提取、脱敏 cURL 生成 |
-| `scripts/credential_store.py` | 进程内临时凭证库，按 env + credential_id 提供子进程环境变量 |
-
-关键入口：
-
-```text
-server.py → platform_engine.create_task()
-platform_engine._loop() → _run_task()
-_run_task() → _expand() → _collect() → _score() → _report()
-```
-
-### 4.2 报告与判定
-
-| 文件 | 职责 |
-|---|---|
-| `scripts/render_report.py` | binary/score 报告渲染、score 校验、diff/事件/基线展示 |
-| `scripts/profile_utils.py` | profile 加载、双版校验、sha256、冻结校验 |
-| `scripts/model_judge.py` | 模型调用、prompt/schema、锚题校准、问法润色 |
-| `scripts/sync_results.py` | 答案回写、逐题重判清单与回填 |
-
-score 加法注入的位置：
-
-- CSS：追加到 `</style>` 前
-- 评分标准表：插入第一个 `<h2>` 前
-- 每题明细：插入题号后、`<details>` 前
-- 扣分总结：插入 `<h2 id=clean>` 或 footer 前
-
-skill 的 `inject_details.py` 中 `loss_of` / `classify` 会动态加载复用；但 qid 正则和维度 key 硬编码问题在平台侧做了泛化。
-
-### 4.3 采集与拓展
-
-| 文件 | 职责 |
-|---|---|
-| `scripts/run_collect.py` | cURL 解析、task 独立配置、未完成题预筛、调用 skill collect.py |
-| `scripts/expand_cases.py` | 模板 × data.json 生成候选、diff、合并 |
-| `scripts/build_truth.py` | 从 data.json 行构造 expected，并生成 trace |
-| `scripts/dedup_cases.py` | 基于题面+预期的近重复去重 |
-| `scripts/review_gate.py` | 审核队列，只有 `approved=true` 才放行 |
-| `scripts/xlsx_cases.py` | 上传 Excel 用例表解析为标准 cases 数组 |
-
-### 4.4 样例与配置
-
-| 路径 | 用途 |
-|---|---|
-| `config/platform.example.json` | 平台配置示例 |
-| `config/templates.example.json` | 拓展模板示例 |
-| `config/anchors.json` | 默认锚题集：12 正例 + 3 负例，来自用户提供的 30 条报告/xlsx |
-| `config/anchors.full.json` | 全量锚题集：30 条正例 |
-| `config/anchors.example.json` | 锚题模板，保留作格式说明 |
-| `assets/reference/ontoqa_smoke30_report.html` | 用户提供的 30 条判定报告原件 |
-| `profiles/ontoqa-smoke-binary.*` | binary profile 双版 |
-| `profiles/customer-faq-v5.*` | score profile 双版 |
-| `runs/smoke10/*` | 真采集样例和 binary 回归基线 |
-| `runs/ontoqa_smoke30/*` | 30 条判定报告抽取出的基线任务 |
-
----
-
-## 5. 数据契约
-
-### 5.1 `task.json`
-
-通用字段：
+`task.json` 保存任务元数据与冻结口径：
 
 ```json
 {
-  "task_id": "<task_id>",
+  "task_id": "<任务 ID>",
   "profile": "<profile 名>",
   "verdict_mode": "binary | score",
   "case_count": 0,
-  "title": "",
-  "lead": "",
-  "truth_note": "",
-  "target": "",
-  "profile_sha256": "<sha256>"
-}
-```
-
-服务创建的任务还会附加：
-
-```json
-{
+  "title": "<报告标题>",
+  "lead": "<导语>",
+  "truth_note": "<页脚说明>",
+  "target": "<被测 assistantRef>",
+  "profile_sha256": "<冻结 sha256>",
   "mode": "run_only | expand_and_run",
   "report": {},
   "model": {}
 }
 ```
 
-`source_report_sha256` 已从样例 `runs/smoke10/task.json` 移除，不属于通用契约。
+SQLite `tasks` 表另存：
 
-### 5.2 `cases.json`
+```text
+state / owner / stage / generation / retry_after
+archived_at / deleted_at / report_path / updated_at
+```
+
+### 4.2 用例
 
 ```json
 [
@@ -202,42 +209,40 @@ skill 的 `inject_details.py` 中 `loss_of` / `classify` 会动态加载复用�
     "qid": "<唯一题号>",
     "category": "<分类>",
     "orig": "<原题号，可选>",
-    "prompt": "<题面>",
-    "expected": "<预期要点，可含 HTML 片段>",
+    "prompt": "<测试问题>",
+    "expected": "<预期要点>",
     "source": "original | expanded"
   }
 ]
 ```
 
-拓展用例额外带：
+Excel 导入可附加：
 
-```json
-{
-  "source_field": ["字段1", "字段2"],
-  "trace": [{"field": "字段1", "value": "值", "source": "data.json"}],
-  "reason": "生成原因",
-  "filter_field": "..."
-}
+```text
+key_checks / negative_criteria / gold_verdict / reason
+assistant_ref / source_field / trace
 ```
 
-### 5.3 `progress.json`
+一份任务只支持一个角色助手。
+
+### 4.3 采集进度
 
 ```json
 {
   "<qid>": {
-    "q": "题面",
-    "answer": "正文或 null",
+    "q": "<题面>",
+    "answer": "<正文或 null>",
     "err": null,
     "err_code": null,
     "elapsed": 0.0,
-    "session_id": "..."
+    "session_id": "<会话 ID>"
   }
 }
 ```
 
-完成判据：`answer` 非空。
+完成判据为 `answer` 非空。续跑只补未完成题。
 
-### 5.4 `results.json`
+### 4.4 判定结果
 
 binary：
 
@@ -245,11 +250,11 @@ binary：
 {
   "<qid>": {
     "verdict": "通过 | 不通过 | 未采集",
-    "reason": "判定依据",
-    "answer_html": "回答全文 HTML",
-    "summary": "看助手回答（N字）",
-    "manual_recheck": false,
-    "rejudged": "时间 + 说明"
+    "reason": "<判定依据>",
+    "answer_html": "<回答 HTML>",
+    "manual_reviewed": false,
+    "rejudged": "<时间或说明>",
+    "judge_source": "model | manual"
   }
 }
 ```
@@ -259,653 +264,557 @@ score：
 ```json
 {
   "<qid>": {
-    "ask": "题面实际范围",
-    "cover": 45,
-    "fact": 25,
-    "view": 20,
-    "comp": 10,
-    "extra": 0,
-    "why": "总理由",
+    "ask": "<题面实际范围>",
+    "<dimension_key>": 0,
+    "why": "<总理由>",
     "issues": [],
     "miss": [],
-    "total": 100
+    "total": 0
   }
 }
 ```
 
-`total` 由 profile 动态计算，不写死各维相加为 100；`extra` 允许负数。
+`total` 按 profile 动态计算。`extra` 为扣分项，允许负数。
+
+### 4.5 报告发布
+
+`report_publications` 表记录：
+
+```text
+publication_id / task_id / owner / publisher / title / profile
+pass_rate / case_count / report_path / include_answers
+published_at / revoked_at
+```
+
+快照路径：
+
+```text
+runs/<task_id>/publications/<publication_id>/report.html
+```
+
+撤销发布后旧链接失效。
 
 ---
 
-## 6. 关键实现决策
-
-### 6.1 profile sha256 口径
-
-以同名 `.json` 文件字节为准。
-
-已验证：
+## 5. 状态机
 
 ```text
-profiles/ontoqa-smoke-binary.json
-sha256 前缀 = 4da5a32af3e1
+CREATED → VALIDATING → [EXPANDING] → COLLECTING → SCORING → REPORTING → DONE
 ```
 
-与 `DESIGN.md` 中记录一致。
-
-### 6.2 `collect.py --failed`
-
-调研发现 skill 的 `--failed` 实际是空操作，但 `collect.py` 本身总是只跑未完成题。
-
-平台侧仍做了显式保护：`run_collect.py` 在调用 skill 前按 `progress.json` 计算 targets，写入：
+旁路状态：
 
 ```text
-runs/<task_id>/questions_targets.json
+WAIT_CONFIRM   过滤字段或拓展用例待确认
+WAIT_REVIEW    自动判读关闭，等待人工判读
+PAUSED         可恢复暂停
+FAILED         不可自动恢复失败
+CANCELLED      已取消
 ```
 
-这样即使 skill 语义变化，也只补缺失项。
-
-### 6.3 账号锁
-
-锁 key：
+关键约束：
 
 ```text
-<cookie_env>|<assistant_ref>
+1. filter_field_confirmed=false 必须停在 WAIT_CONFIRM
+2. BUDGET_EXCEEDED 不自动重试
+3. 续跑只补未完成题
+4. 重跑递增 generation，旧 worker 自动退出
+5. 人工判读全部完成后才生成报告
+6. 每轮判定必须基于本轮回答
 ```
 
-当前是 SQLite `account_locks` 表，无租约/过期。
+---
 
-### 6.4 取数 cURL 与 adapter
+## 6. 关键实现说明
 
-`web-data-fetch/fetch.py` 实际只读 adapter，不消费 `parse_curl.py` 产出的 `request.json`。当前实现：
+### 6.1 Profile 与版本冻结
 
-- `source.curl_file` 用于解析留痕 `source_request.json`
-- `source.adapter` + `source.object` 用于真正取数
-- `verify.py` 产出 manifest，引擎检查 `verdict == "通过"`
+以同名 `.json` 文件字节计算 sha256。任务创建时冻结版本，渲染时校验一致性。修改口径必须生成新版本，不覆盖旧版本。
 
-### 6.5 profile 新版本
+默认二元模型为 `ontoqa-smoke-binary-v2`，旧任务仍可冻结 v1。
 
-`POST /api/profiles` 不会覆盖旧 profile。
+### 6.2 单一角色助手
 
-例如：
+一份 Excel 或一个任务只对应一个角色助手。出现多个助手时导入或创建阶段直接拒绝。
+
+### 6.3 凭证
+
+业务 Cookie 通过粘贴 cURL 导入：
 
 ```text
-ontoqa-smoke-binary → ontoqa-smoke-binary-v2
+target.curl_text → QA_COOKIE / QA_CSRF / assistantRef
+source.curl_text → K3_COOKIE / K3_CSRF
 ```
 
-写入双版文件。无 pyyaml 环境下，`.yaml` 文件内容写的是同构 JSON（JSON 也是合法 YAML）。
-
-### 6.6 Profile 真正新增
-
-`POST /api/profiles/create` 从零创建 profile：
-
-- 名称必须唯一且合法
-- 双版文件同时写入
-- `.json` 为 sha256 规范来源
-- 通过 `profiles/index.json` 记录版本历史
-
-### 6.7 鉴权与 CORS
-
-`QA_API_TOKEN` 设置后：
-
-- `/api/health` 与静态页面开放
-- 其他 API 和报告需要 Bearer Token
-- 报告链接可用 `?token=` 传 Token
-- `QA_ALLOWED_ORIGINS` 控制 CORS 白名单；为空时只允许同源
-
-### 6.8 取消与锁租约
-
-- `processes` 表记录子进程 PID
-- cancel 终止 PID，并标记任务 `CANCELLED`
-- `_script()` 每轮轮询取消状态并刷新账号锁心跳
-- 账号锁带 `expires_at`，服务启动清理过期锁
-
-### 6.9 模型 provider adapter
-
-`model.provider` 支持：
-
-| provider | 认证头 | 响应解析 |
-|---|---|---|
-| `openai` | `Authorization: Bearer` | `choices[0].message.content` |
-| `azure` | `api-key` | `choices[0].message.content` |
-| `generic` | `Authorization: Bearer` | 尝试 `choices` / `output` / `response` / `content` / `text` |
-
-### 6.10 cURL 凭证交互
-
-当前交互已从“手工设置环境变量”改为“粘贴 cURL 自动解析”：
+Cookie/CSRF 保存到：
 
 ```text
-target.curl_text → QA_COOKIE / QA_CSRF / assistantRef → runs/<task_id>/curl.txt（脱敏）
-source.curl_text → K3_COOKIE / K3_CSRF               → runs/<task_id>/source_curl.txt（脱敏）
+runs/.credentials.json
 ```
 
-- Cookie/CSRF 只存 `credential_store` 进程内存
-- 子进程运行时通过环境变量注入
-- 日志、SQLite、报告、配置均不写明文 Cookie
-- 服务重启后凭证丢失，需要重新粘贴
-- 环境变量方式仍兼容，作为兜底
-
-新增接口：
+内部为 base64 编码，不是强加密。服务重启后自动恢复。脱敏 cURL 落盘为：
 
 ```text
+runs/<task_id>/curl.txt
+```
+
+Cookie 不写 SQLite、日志和报告。
+
+凭证 ID 按 owner 命名空间隔离。
+
+### 6.4 账号锁
+
+账号锁由 SQLite `account_locks` 表维护：
+
+```text
+expires_at / heartbeat_at
+```
+
+采集期间定期刷新心跳。服务启动清理过期锁。锁冲突时有限等待，默认 60 秒，可通过 `QA_LOCK_WAIT_SECONDS` 调整。
+
+### 6.5 子进程与取消
+
+`processes` 表记录运行中的子进程 PID。取消任务时终止 PID，状态置为 `CANCELLED`。`_script()` 轮询取消状态与任务代次。
+
+### 6.6 Worker 稳定性
+
+任务表增加：
+
+```text
+stage / generation
+```
+
+关键 JSON 写入使用临时文件 + `os.replace`。重跑递增 generation，旧 worker 发现代次变化后退出，不覆盖新结果。
+
+### 6.7 用户与权限
+
+本地用户存于 `config/users.json`，密码使用 PBKDF2 + 随机 salt。
+
+角色：
+
+```text
+admin   全部权限、用户管理、审计查看
+tester  创建、运行、续跑、重跑、人工判读
+viewer  只读
+```
+
+任务按 owner 隔离。admin 可访问全部。
+
+### 6.8 会话与 API Token
+
+日常使用本地用户会话。兼容旧脚本时可设置 `QA_API_TOKEN`，持有 token 的请求按 admin 处理。前端不再提供 API Token 输入框。
+
+### 6.9 审计
+
+审计文件：
+
+```text
+runs/audit.jsonl
+```
+
+记录：
+
+```text
+401 / 403
+POST 操作
+任务详情读取
+任务报告读取
+报告下载
+用户与凭证列表
+```
+
+记录字段顺序：
+
+```text
+method / path / actor / role / status / detail / result
+```
+
+密码、token、cURL、base64 内容自动脱敏。
+
+### 6.10 模型判读
+
+支持 provider：
+
+```text
+openai / azure / generic
+```
+
+特性：
+
+```text
+固定 system prompt
+固定 JSON schema
+temperature=0
+失败重试与指数退避
+QA_JUDGE_BATCH_SIZE 分批判读
+响应结构校验
+模型版本写入 task
+锚题校准
+```
+
+### 6.11 人工判读
+
+`auto_judge=false` 时采集完成后进入 `WAIT_REVIEW`。
+
+支持：
+
+```text
+binary：判定 + 理由
+score：维度分数 + 说明 + 扣分点 + 漏答点
+部分保存
+全部完成后生成报告
+```
+
+人工判读区块默认折叠，点击“展开判读”后才显示表单。
+
+结果标记：
+
+```text
+manual_reviewed / rejudged / judge_source=manual
+```
+
+### 6.12 报告
+
+报告包括：
+
+```text
+统计卡
+总体结论
+判定说明
+分类导航
+逐题卡片
+表内标准核对
+拓展 diff
+重跑前后变化
+失败题稳定性
+事件存证
+```
+
+发布报告时生成不可变快照。报告中心只展示已发布快照。
+
+### 6.13 分页与偏好
+
+```text
+最近任务：6 条/页
+任务中心：默认 20 条，可切 10/20/50
+报告中心：默认 10 条，可切 5/10/20
+```
+
+每页数量通过 `localStorage` 持久化；页码不持久化，刷新后回到第 1 页。
+
+### 6.14 Docker 部署
+
+容器启动时 `docker-entrypoint.sh` 会：
+
+```text
+创建 runs / config / profiles 目录
+从镜像默认目录补齐缺失配置和 profile
+不覆盖已有文件
+```
+
+持久化目录：
+
+```text
+./data/runs       → /app/runs
+./data/profiles   → /app/profiles
+./data/config     → /app/config
+```
+
+当前部署形态：
+
+```text
+单实例
+单后台 worker
+SQLite
+本地报告目录
+```
+
+---
+
+## 7. 配置与环境变量
+
+### 服务
+
+```text
+QA_SERVER_HOST       默认 127.0.0.1；容器内应为 0.0.0.0
+QA_SERVER_PORT       默认 8765
+QA_BIND_HOST         Compose 对外绑定地址，默认 127.0.0.1
+QA_HOST_PORT         Compose 对外端口，默认 8765
+QA_ALLOWED_ORIGINS   CORS 白名单，逗号分隔
+QA_API_TOKEN         兼容旧脚本的管理员 token
+```
+
+### 用户
+
+```text
+QA_ADMIN_USER
+QA_ADMIN_PASSWORD
+```
+
+仅首次创建用户时生效。
+
+### 模型
+
+```text
+QA_MODEL_PROVIDER
+QA_MODEL_API_URL
+QA_MODEL_API_KEY
+QA_MODEL_NAME
+QA_MODEL_VERSION
+QA_MODEL_TIMEOUT
+QA_MODEL_RETRY_LIMIT
+QA_MODEL_RETRY_BACKOFF
+QA_JUDGE_BATCH_SIZE
+QA_ANCHOR_BATCH_SIZE
+QA_ANCHORS_FILE
+```
+
+### 执行参数
+
+```text
+QA_GAP_SECONDS
+QA_FAIL_LIMIT
+QA_PROBE_INTERVAL
+QA_WATCHDOG_MAX_RETRIES
+QA_LOCK_TTL_SECONDS
+QA_LOCK_WAIT_SECONDS
+```
+
+### 路径
+
+```text
+QA_PROJECT_ROOT
+QA_RUNS_DIR
+QA_PROFILES_DIR
+QA_DB_PATH
+QA_PLATFORM_CONFIG
+QA_CONFIG_ADAPTERS_DIR
+```
+
+---
+
+## 8. API 概览
+
+### 认证与用户
+
+```text
+GET  /api/session
+POST /api/login
+POST /api/logout
+GET  /api/users
+POST /api/users/create
+POST /api/users/<username>/role
+POST /api/users/<username>/password
+POST /api/users/<username>/delete
+GET  /api/audit
+```
+
+### 任务
+
+```text
+GET  /api/tasks
+GET  /api/bootstrap
+POST /api/tasks
+POST /api/tasks/batch
+GET  /api/tasks/<id>
+GET  /api/tasks/<id>/cases
+GET  /api/tasks/<id>/progress
+GET  /api/tasks/<id>/results
+GET  /api/tasks/<id>/events
+GET  /api/tasks/<id>/view-data
+GET  /api/tasks/<id>/review-queue
+GET  /api/tasks/<id>/manual-review
+POST /api/tasks/<id>/manual-review
+POST /api/tasks/<id>/confirm
+POST /api/tasks/<id>/resume
+POST /api/tasks/<id>/rerun
+POST /api/tasks/<id>/cancel
+POST /api/tasks/<id>/curl
+POST /api/tasks/<id>/settings
+```
+
+### 报告
+
+```text
+GET  /tasks/<id>/report
+GET  /api/reports
+POST /api/reports/publish
+POST /api/reports/revoke
+GET  /reports/<publication_id>/report
+```
+
+### 配置与导入
+
+```text
+GET  /api/health
+GET  /api/profiles
+POST /api/profiles
+POST /api/profiles/create
+POST /api/profiles/delete
+POST /api/cases/import
+POST /api/curl/parse
 POST /api/credentials/import
 GET  /api/credentials
 POST /api/credentials/clear
 ```
 
-被测 cURL 解析增强：
+---
 
-- 支持相邻粘贴的多条 cURL，不再要求空行分隔
-- 创建任务前校验必须包含 `POST .../sessions/{id}/messages`
-- 缺少发消息 cURL 时在任务创建阶段直接拦截，不再等采集阶段 `exit=1`
-- 子进程固定 `PYTHONIOENCODING=utf-8`，修复事件日志中文乱码
+## 9. 验证记录
 
-### 6.11 30 条锚题与基线报告
-
-用户提供两份业务资产：
+当前自动化验证：
 
 ```text
-ontoqa_11-30冒烟测试30条_判定报告.html
-ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
+pytest：67 passed
+py_compile：通过
+前端 JS ESM 检查：通过
+git diff --check：通过
+Docker 部署文件静态检查：通过
 ```
 
-处理结论：
+浏览器验证过：
 
-- 全量 30 条正例写入 `config/anchors.full.json`
-- 默认 12 条代表性正例 + 3 条已知错误答案负例写入 `config/anchors.json`
-- 原报告复制到 `assets/reference/ontoqa_smoke30_report.html`
-- 用原报告抽取 `runs/ontoqa_smoke30/` 基线任务（cases/results/task）
-- 平台重渲染报告写入 `runs/ontoqa_smoke30/report_platform.html`
+```text
+搜索 / 筛选
+分页切换
+每页数量持久化
+人工判读折叠与展开
+hash 路由
+任务状态与报告展示
+```
 
-负例来自报告中明确记录的已知错误答案，不虚构业务结论。
-
-### 6.12 模型校准升级
-
-真实模型联调发现两项问题：
-
-1. `model.name` / `api_key_env` 被配置路径展开，导致 Key 读取失败
-2. 15 条锚题一次性判读时模型偶发串题/漏判
-
-处理：
-
-- 配置只展开路径字段，模型名、环境变量名、API URL 不再路径化
-- 模型基础 URL 支持自动补 `/chat/completions`
-- 锚题校准改为分批执行，默认 `anchor_batch_size=5`
-- 锚题理由关键词改为软审计字段，严格校验只按判定结论
-- 因“查无后提示相近单号”口径分歧，新增 `ontoqa-smoke-binary-v2`，旧任务仍冻结 v1
-
-真实校准结果：
+模型适配器曾完成真实联调：
 
 ```text
 deepseek-v4.1-flash
 15 条锚题分 3 批校准通过
 ```
 
-### 6.13 Excel 用例集上传
-
-测试用例集入口从手填 JSON/路径改为 Excel 上传：
-
-- 前端读取 `.xlsx` 为 base64 后调用 `POST /api/cases/import`
-- 后端用 `xlsx_cases.py` 解析，返回标准 `cases` 数组
-- 表头支持中英文别名；必须同时识别 `prompt` 和 `expected`
-- `qid` 缺失时自动生成 `XLSX-001` 形式编号
-- 上传内容不写文件、不进 SQLite、不进日志
-- 创建的任务直接携带解析后的 `cases.inline`
-
-样例文件：
+原始样例验证：
 
 ```text
-assets/reference/ontoqa_11-30冒烟测试集_30条_判定回填.xlsx
-```
-
-### 6.14 状态中文与实时反馈
-
-总览结构不变，显示层改造：
-
-- 状态徽标显示中文标签，API/SQLite 仍保留英文状态值
-- 任务视图像 `collected` / `judged`，区分“已采集”和“已判定”
-- 总览每 3 秒轮询 `/tasks` 和当前任务详情，不重绘新建任务表单
-- 操作反馈改为页面内 toast，按钮提交期间禁用
-- `/api/health` 增加 `model_configured` / `model_name`，前端提示模型是否就绪
-- 采集子进程显式设置 `PYTHONIOENCODING=utf-8`
-
-### 6.15 新建任务表单去 JSON 化
-
-普通用户不再直接填写 JSON：
-
-- 执行参数改为中文表单：每题间隔、连续失败上限、失败后重试间隔、自动判读开关
-- 拓展配置改为中文表单：目标题数、过滤字段确认、人工审核开关
-- 复杂模板仅保留在“高级”折叠区，默认不影响使用
-- `auto_judge` 默认勾选，避免 score 模式因空扣分点导致误失败
-
-### 6.16 全站用户语言检查
-
-按“不懂程序的用户也能用”的标准复查全部页面：
-
-- 去掉“原型 · 前端演示”“API Token”“Profile”“score/binary”“sha256”“task_id”等直露术语
-- Profile 管理改为“判卷标准”，模式显示为中文
-- 报告中心空状态时隐藏答案对比表
-- 任务中心删除静态假进度条，改为真实事件时间线
-- 总览统计改为真实数据：最近任务用例数、最近任务耗时
-- 任务列表压缩列宽，去掉横向滚动
-- 新建任务预览改为中文摘要，接口参数收进“高级”折叠区
-- 审核弹窗改为勾选用例，JSON 只留在高级区
-
-### 6.17 凭证持久化与采集跳过
-
-- `credential_store` 改为本地凭证文件：`runs/.credentials.json`
-- 凭证文件已加入 `.gitignore`，不进 Git；内部 base64 编码，不是强加密
-- 服务启动时自动恢复凭证，新建任务粘贴一次 cURL 后无需每次重填
-- `curl.txt` 仍为脱敏文件，SQLite/日志不含 Cookie
-- 采集已全部完成时，续跑直接跳过采集阶段进入判读，不再要求 Cookie
-- 任务中心支持原地修正自动判读与执行参数，无需新建任务
-
-### 6.18 表内评判标准优先
-
-- `xlsx_cases.py` 扩展评判标准列识别：正向标准、关键值、负例标准、人工金标、判定依据
-- `核对关键值` 不再固定视为负例，改为独立 `key_checks`
-- 允许没有评判标准列的表格导入，标记为 `criteria_source=none`
-- `model_judge.py` 要求模型先逐条核对表内标准并给出 evidence，再给五维参考分
-- 判定优先级：人工金标 > 负例命中 > 表内正向/关键值 > 五维参考分
-- 表内标准与五维分冲突时按表内标准，并标记 `needs_review`
-- `render_report.py` 增加“表内标准核对”表格，显示来源、标准、结果和依据
-- 前端上传 Excel 后显示识别到的评判标准列与有/无标准题数
-
-### 6.19 5xx 即时重试与未采题目拦截
-
-- `run_collect.py` 在采集子进程返回 0 后，只筛选 `answer` 为空且错误为 5xx 的题目
-- 5xx 题目生成独立 `questions_5xx_retry.json`，最多重试 2 轮，默认间隔 3 秒
-- 重试只跑失败题，不改已成功题；`BUDGET_EXCEEDED` 和连续失败 3 次仍按原逻辑退出
-- `platform_engine._collect()` 在 `exit=0` 后检查所有 case 是否都有答案
-- 若仍有未采题目，任务进入 `PAUSED`，不再进入判读和报告阶段
-
-### 6.20 报告下载按钮
-
-- 报告中心每个已完成报告增加“下载报告”按钮
-- 任务中心和任务详情中，已完成状态也提供下载入口
-- 报告路由支持 `?download=1`，返回 `Content-Disposition: attachment`
-- 下载文件名为 `report_<task_id>.html`
-- 原“打开报告”行为保持不变
-
-### 6.21 cURL 解析确认弹窗
-
-- 新建任务的被测请求、取数请求，以及任务中心补填 cURL 处均增加“解析”按钮
-- 新增 `POST /api/curl/parse`，只读解析，不保存凭证
-- 弹窗展示角色助手、请求方法、网站地址、请求块数、Cookie 名称与数量、CSRF 状态
-- 弹窗展示脱敏后的 cURL，不含 Cookie 值
-- 角色、发消息请求或 Cookie 缺失时给出明确警告
-
-### 6.22 前端工作台重构
-
-- 顶栏收敛访问令牌入口，改为用户设置弹窗
-- 左侧导航保留文字标签；移动端改为底部导航
-- 总览与任务中心改用紧凑 KPI 条
-- 任务中心精简为任务/状态/进度/结果/操作五列，移动端改任务卡片
-- 操作按钮按任务状态收敛，异常任务显示原因与下一步
-- 新建任务改为四步向导：用例、被测入口、判卷设置、确认创建
-- 任务详情失败题优先显示，状态横幅补充“下一步”指引
-- 报告中心改为清晰的列表与归档入口
-
-### 6.23 任务中心二次重构
-
-- 任务中心改为“待处理优先 + 列表 + 右侧详情抽屉”的工作台模型
-- 新增待处理队列，优先展示暂停、失败、待确认任务，并直接给出“去处理”入口
-- 任务详情从列表下方移入右侧抽屉，列表保持原位；移动端抽屉全屏
-- 需处理任务行增加浅色状态底纹，便于快速定位
-- 新建任务四步向导增加每一步的说明提示
-- 状态横幅统一为“当前状态 / 原因 / 下一步”三段式
-
-### 6.24 总览指标与任务管理闭环
-
-- 总览 KPI 调整为：累计任务、运行中、最近判定通过率、平均耗时
-- 通过率按近 7 天已完成任务加权计算：`sum(passed)/sum(judged)`
-- 平均耗时按近 7 天已完成任务计算
-- 删除总览底部“快速开始”，仅保留右上角全局新建任务入口
-- 任务为空时，在空状态中提供“创建第一个任务”引导
-- 任务中心增加复选框、批量操作栏、删除/归档/回收站能力
-- 后端 `tasks` 表增加 `request_id/title/archived_at/deleted_at` 字段
-- 新增 `POST /api/tasks/batch`，支持 cancel/resume/archive/unarchive/delete/restore/purge
-- 运行中任务不能直接删除，需先取消
-
-### 6.25 防重复创建任务
-
-- 前端创建按钮点击后立即禁用，防止快速连点
-- 前端生成并保存 `request_id`，网络重试复用同一请求号
-- 后端按 `request_id` 幂等：重复请求返回原任务，不创建新任务
-- 同名任务自动追加时间戳后缀：`任务名 · YYYYMMDD-HHMMSS`
-- 技术唯一性由 `task_id/request_id` 保证，任务名只做展示层区分
-
-### 6.26 任务重跑
-
-- 新增“重跑”：停止当前进程、释放账号锁，清空采集/判读/报告产物后按当前用例从头执行
-- 重跑保留用例、cURL/凭证、判卷标准和执行设置；不清空 baselines
-- `expand_and_run` 任务重跑时复用已确认用例，设置 `rerun_skip_expand=true`，避免重复拓展
-- 单任务入口：`POST /api/tasks/<id>/rerun`
-- 批量入口：`POST /api/tasks/batch` 的 `rerun` action
-- 前端在任务行、详情抽屉和批量工具栏提供“重跑”，并带清空结果的确认提示
-
-### 6.27 判卷标准删除与报告变化重做
-
-- 判卷标准支持删除，但被任务使用时禁止删除并给出明确提示
-- 任务中心自动刷新间隔从 3 秒调整为 15 秒
-- 删除报告中心“答案变化对比”模块及无意义的字数差计算
-- 重跑前保存上一轮快照到 `history/`，最多保留 10 轮
-- 新增“重跑前后变化”：对比同一任务上一轮与本轮的判定/分数，展示改善、退化、无变化
-- 任务详情抽屉和 HTML 报告都展示“重跑前后变化”
-- HTML 报告中的旧基线模块改名为“同标准历史基线（参考）”并补充口径说明
-
-### 6.28 单一角色助手约束
-
-- 产品决策：一份测试集/一个任务只对应一个角色助手，不做题目级多角色路由
-- Excel 新增识别“目标助手 / assistantRef / 角色 / 助手”等列
-- 同一份 Excel 中出现多个不同角色时，导入直接拒绝并提示按助手拆分
-- 创建任务时再次校验用例中的角色助手一致性
-- 若 Excel 只有一个角色且 cURL 中未声明角色，用表中角色补全任务目标
-- 若 Excel 角色与 cURL 中角色不一致，创建任务直接拒绝
-
-### 6.29 人工判读界面
-
-- 关闭 `auto_judge` 后，采集完成进入 `WAIT_REVIEW`，不再调用模型判读
-- 任务中心新增“需处理/待判读”口径和“待判读”筛选
-- 任务详情抽屉新增人工判读区域，逐题展示问题、预期和真实回答
-- binary 模式录入“判定 + 判定理由”
-- score 模式录入各维度分数、判定说明、扣分点、漏答点
-- 支持部分保存；全部题完成后自动生成报告并把任务置为 `DONE`
-- 新增接口：
-  - `GET /api/tasks/<id>/manual-review`
-  - `POST /api/tasks/<id>/manual-review`
-- 人工判读结果写入 `results.json`，标记 `manual_reviewed / rejudged / judge_source=manual`
-- 低于通过线的 score 结果必须填写扣分点
-
-### 6.30 前端模块化
-
-- 删除 `prototype/index.template.html`，不再由服务端注入 `__DATA__`
-- `prototype/index.html` 只保留 HTML 骨架，引用外部 CSS 和 ES Module
-- 样式抽到 `prototype/assets/qa.css`
-- 入口 `prototype/assets/qa.js` 负责路由、启动和 window 全局函数桥接
-- `assets/lib/state.js` 保存共享状态，`assets/lib/core.js` 保存公共能力
-- `assets/views/` 按视图拆分：
-  - `tasks.js`：总览任务卡、任务中心、批量操作
-  - `detail.js`：详情抽屉、用例表、人工判读
-  - `reports.js`：报告中心
-  - `profiles.js`：判卷标准
-  - `wizard.js`：新建任务向导
-- 新增 `GET /api/bootstrap`，启动时一次返回任务、判卷标准、模型状态和首屏用例
-- 保留原生 ES Module，不引入 npm 构建链
-
-### 6.31 用户权限与操作审计
-
-- 新增本地用户存储 `config/users.json`（已加入 `.gitignore`）
-- 密码使用 PBKDF2 + 随机 salt 哈希，不保存明文
-- 三个角色：
-  - `admin`：全部权限、用户管理、判卷标准删除、审计查看
-  - `tester`：创建/运行/续跑/重跑/人工判读等日常操作，不能管理用户或删除数据
-  - `viewer`：只读
-- 兼容原有共享 `api_token`，配置为 token 时仍视为管理员
-- 首次启动可通过 `QA_ADMIN_USER / QA_ADMIN_PASSWORD` 创建管理员
-- 未创建任何用户时保留“本机匿名管理员”模式，方便单机使用
-- 创建第一个本地用户后，匿名访问自动关闭，必须登录
-- 新增会话接口：
-  - `GET /api/session`
-  - `POST /api/login`
-  - `POST /api/logout`
-- 新增用户管理接口：
-  - `GET /api/users`
-  - `POST /api/users/create`
-  - `POST /api/users/<username>/role`
-  - `POST /api/users/<username>/password`
-  - `POST /api/users/<username>/delete`
-- 新增操作审计：
-  - 本地文件 `runs/audit.jsonl`（已加入 `.gitignore`）
-  - 自动记录 POST 操作的操作人、角色、接口、状态和时间
-  - 密码、token、cURL、base64 内容自动脱敏
-  - `GET /api/audit` 仅管理员可访问
-- 前端新增“权限与审计”视图，提供登录、用户管理、角色调整和审计查看
-- API Token 输入框已从前端移除；服务端鉴权兼容逻辑保留，浏览器旧 token 仍会被读取，但不再提供新入口
-- 新增本机用户恢复命令：
-  - `python scripts/manage_users.py list`
-  - `python scripts/manage_users.py reset <username>`
-  - `python scripts/manage_users.py add <username> --role tester`
-  - `python scripts/manage_users.py role <username> <role>`
-  - `python scripts/manage_users.py delete <username>`
-
-### 6.32 内置适配器与去本地 skill 化
-
-- 平台默认不再依赖 `~/.workbuddy/skills`
-- 新增 `scripts/adapters/collector/collect.py`，内置 HTTP/SSE 采集器
-  - 去掉原 skill 中硬编码站点地址
-  - Cookie 环境变量由 `auth_env` 配置指定
-- 新增 `scripts/adapters/report/rules.py`
-  - 内置 `loss_of / classify / why_phrase`
-  - 替代 `inject_details.py` 的核心函数
-- 新增 `scripts/adapters/source/common.py`、`fetch.py`、`verify.py`
-  - 内置取数、会话自检、分段拉取、去重和核验
-- 新增脱敏适配器模板：
-  - `config/adapters/k3cloud.example.json`
-  - `config/adapters/ontoqa.example.json`
-  - 真实 `config/adapters/*.json` 已加入 `.gitignore`
-- `scripts/platform_config.py` 新增：
-  - `runtime.use_builtin_adapters`
-  - `runtime.allow_local_skills`
-  - `adapter_script()`
-  - `adapter_config()`
-- 采集、取数、报告渲染调用点已切换到内置适配器，本地 skill 只在显式开启时兼容
-- `GET /api/health` 和 `GET /api/bootstrap` 返回适配器健康状态
-- 新增测试：
-  - 无本地 skill 时适配器路径仍指向仓库内文件
-  - 报告规则来自内置 adapter
-  - 适配器示例脱敏
-  - 内置采集器通过本地 HTTP/SSE 服务完成一次真实采集
-
-### 6.33 在线化基础改造（第一批）
-
-- 任务归属：
-  - `tasks` 增加 `owner` 字段，旧任务迁移为 `local`
-  - 任务列表、任务详情、子资源、报告、批量操作、凭证 ID 均按 owner 隔离
-  - admin 可访问全部，tester 仅自己的任务，viewer 仅只读可见范围
-- Worker 稳定性：
-  - `tasks` 增加 `stage` / `generation`
-  - 关键 JSON 写入改为临时文件 + `os.replace` 原子替换
-  - rerun 递增 generation；旧 worker 发现代次变化会退出，不覆盖新结果
-  - 账号锁冲突改为有限等待，默认 60 秒，可通过 `QA_LOCK_WAIT_SECONDS` 调整
-- 部署配置外置：
-  - `server.host/port`、`QA_MODEL_*`、`QA_DB_PATH`、执行参数等支持环境变量覆盖配置文件
-  - `config/platform.example.json` 改为占位符写法
-- 报告发布快照：
-  - 新增 `report_publications` 表
-  - 发布时复制不可变报告快照
-  - 报告中心读取发布快照；撤销后链接失效
-- 模型重试与分批：
-  - `call_chat()` 支持重试与指数退避
-  - `QA_JUDGE_BATCH_SIZE` 可开启分批判读
-  - 判读 meta 记录批次数与批次大小
-- 最小操作审计：
-  - 修正 method/path 字段顺序
-  - 401/403、POST 操作、任务读取、报告下载、用户与凭证列表纳入审计
-
-### 6.34 失败题稳定性分析
-
-- 基于最多 10 轮重跑快照和当前结果统计失败题稳定性
-- binary 模式将“不通过/未采集”视为失败
-- score 模式按判卷标准通过线判断失败
-- 每题统计：
-  - 多轮结果轨迹
-  - 失败次数
-  - 失败率
-  - 连续失败轮数
-  - 最近趋势
-- 趋势分类：
-  - 稳定失败
-  - 高频失败
-  - 偶发失败
-  - 已恢复
-  - 回归
-  - 稳定通过
-  - 样本不足
-- 任务详情抽屉新增“失败题稳定性分析”区块，重点展示风险题
-- HTML 报告新增同区块
-- 新增接口：
-  - `GET /api/tasks/<id>/stability`
-- 旧任务缺少 `stability_compare.json` 时，接口和详情页会按当前结果实时计算，显示“样本不足”
-
----
-
-## 7. 验证记录
-
-已执行并通过：
-
-| 验证项 | 结果 |
-|---|---|
-| `python -m py_compile scripts/*.py` | 通过 |
-| 前端 JS `node --check` | 通过 |
-| binary 报告回归 | 与原 `report_真采集_重判.html` 仅差 1 行重判标记 |
-| score CLI 端到端 | 标准表/明细表/扣分总结/干净参照齐全 |
-| score 校验器 | `extra=-20` 被拦截 |
-| 拓展流水线 | 字段值来自 data.json，trace 正确，filter gate 生效 |
-| review gate | 只放行 `approved=true` |
-| `POST /tasks` WAIT_CONFIRM | `filter_field_confirmed=false` 时状态正确 |
-| `POST /api/profiles` | 生成新版本，不覆盖旧版 |
-| `POST /api/profiles/create` | 从零创建 profile 双版，返回 sha256 |
-| cURL 凭证解析 | 正确提取 Cookie/CSRF；脱敏 cURL 不含 Cookie；凭证保存本机并支持重启恢复 |
-| 相邻 cURL 拆分 | 无空行的两条 cURL 正确拆分并识别 messages 请求 |
-| 采集失败前置拦截 | 缺少 messages cURL 时在 create_task 阶段返回清晰错误，不产生空目录 |
-| 锚题集加载 | 默认 15 条（12 正 + 3 负），全量 30 条；路径由 `model.anchors_file` 指向 |
-| 模型真实联调 | `deepseek-v4.1-flash` 连通成功；15 条锚题分 3 批校准通过 |
-| Excel 用例导入 | 30 条样例解析成功；6 个业务域；创建任务带入 30 条 cases |
-| 状态与实时反馈 | 中文状态标签；任务视图含 collected/judged；每 3 秒轮询；toast 操作反馈 |
-| 新建任务表单 | 执行参数与拓展配置改为中文控件；默认开启 auto_judge；高级模板折叠 |
-| 表内评判标准 | Excel 列别名识别、标准核对 evidence、表内优先合成规则、报告核对明细 |
-| 5xx 补采拦截 | 5xx 单题即时重试；exit=0 后未采题目检测并暂停 |
-| 报告下载 | 报告中心与已完成任务提供下载按钮；download=1 返回附件响应 |
-| cURL 解析确认 | 三处粘贴入口增加解析按钮；弹窗显示角色与脱敏结果且不保存凭证 |
-| 工作台重构 | 任务中心 KPI/筛选/五列表格/移动卡片；新建任务四步向导；状态下一步指引 |
-| 任务中心二次重构 | 待处理队列、右侧详情抽屉、移动端全屏抽屉、向导步骤提示 |
-| 总览指标与任务管理 | KPI 新口径、移除快速开始、批量操作、软删除/回收站/彻底删除 |
-| 防重复创建 | 按钮禁用、request_id 幂等、同名任务时间戳后缀 |
-| 任务重跑 | 清空结果并重新入队；单任务与批量入口均验证 |
-| 判卷标准删除 | 未引用标准可删除；被引用标准被明确拦截 |
-| 重跑变化 | 快照、逐题判定/分数变化、报告区块均验证 |
-| 单一角色约束 | 多角色 Excel 拒绝、角色冲突拒绝、单角色通过均验证 |
-| 人工判读 | binary/score 保存、非法判定拦截、报告生成、界面保存均验证 |
-| 前端模块化 | 模块语法、导入解析、全局桥接、bootstrap、静态骨架均验证 |
-| 用户权限与审计 | 首用户管理员、角色校验、登录拦截、tester 权限、审计脱敏、界面登录登出均验证 |
-| 内置适配器 | 36 个测试通过；无本地 skill 的 HTTP/SSE 采集、适配器健康检查和脱敏模板均验证 |
-| 失败题稳定性 | 38 个测试通过；稳定失败、偶发失败、已恢复、回归及旧任务兼容均验证 |
-| 30 条基线任务 | cases/results/task 均为 30 条；平台重渲染报告成功 |
-| profile 版本索引 | `profiles/index.json` 正确记录 v1/v2 与引用数 |
-| `WAIT_CONFIRM` → cancel → resume | 状态流转通过；cancel 返回终止 PID 列表 |
-| `GET /api/tasks/<id>/review-queue` | 返回审核队列或空对象 |
-| API Token | 无 token / 错误 token 返回 401；正确 token 返回 200 |
-| 服务重启恢复 | 非终态任务重新入队，不会静默卡住 |
-| 服务接口 | `/api/health`、`/tasks`、`/api/profiles`、`/prototype/index.html` 返回 200 |
-| 代码写死值检查 | scripts 和 prototype 中无 `smoke10`、具体题号、`kd-sales-analysis`、本机绝对路径 |
-
-binary 回归命令：
-
-```powershell
-python scripts/render_report.py --task runs/smoke10/task.json --out runs/smoke10/_check.html
-```
-
-与原报告对比，唯一新增：
-
-```html
-<span class=reason>2026-11-30 真采集后重判</span>
+binary 报告与原报告仅差重判标记
+30 条基线任务 cases/results/task 均为 30 条
 ```
 
 ---
 
-## 8. 当前缺口
+## 10. 待真实验收
 
-### 8.1 代码层面（已全部修复）
-
-| 优先级 | 原缺口 | 当前实现 |
-|---|---|---|
-| P0 | 前端没有确认/审核/续跑/取消按钮 | 任务列表新增操作列；审核弹层从 `GET /api/tasks/<id>/review-queue` 加载队列；按钮调用 confirm/resume/cancel |
-| P0 | 服务重启只恢复 `COLLECTING` | `start_background()` 扫描全部非终态任务重新入队；`COLLECTING` 遵守 `retry_after` |
-| P0 | 无鉴权，CORS `*` | `QA_API_TOKEN` 鉴权；报告支持 `?token=`；CORS 改为白名单/同源 |
-| P1 | cancel 不终止子进程 | `processes` 表记录 PID；cancel 终止进程；`_script()` 轮询取消状态；阶段间 `_ensure_active()` |
-| P1 | 账号锁无租约 | `expires_at` / `heartbeat_at`；采集期间刷新；启动清理过期锁 |
-| P1 | 任务详情顶部静态 | `renderTaskDetail()` 调用 `GET /api/tasks/<id>` 填充详情卡、状态、事件时间线 |
-| P2 | 模型协议单一 | `model_judge._build_request()` / `_parse_response()` 支持 openai / azure / generic |
-| P2 | profile 版本历史无索引 | `profiles/index.json`；`POST /api/profiles/create` 支持从零新增 profile |
-| P2 | 无法真正新增 profile | 前端“新增 Profile”按钮 + `POST /api/profiles/create`；双版写入、sha256 计算、禁止覆盖 |
-
-### 8.2 环境/数据层面
-
-| 缺口 | 需要 |
-|---|---|
-| 真采集未实跑 | 有效 `QA_COOKIE`、真实 cURL |
-| K3 取数未实跑 | `K3_COOKIE`、adapter、object、filter |
-| 模型判读未实跑 | 模型 URL、Key、模型名 |
-| 锚题真实判读未跑 | 已提供默认/全量锚题；仍需模型 API Key 执行真实校准 |
-| score 原报告无损验收未做 | 原始评分报告 HTML + 评分 JSON |
-| `BUDGET_EXCEEDED` / HTTP 500 / watchdog 未实测 | 真实异常场景 |
-
----
-
-## 9. 后续接手建议
-
-### 第一阶段：让它可安全试用（已完成）
-
-1. 任务操作列、审核弹层、任务详情动态化已完成。
-2. confirm / resume / cancel 接口与前端按钮已调通。
-3. `QA_API_TOKEN` 鉴权与 CORS 白名单已完成。
-4. 服务启动恢复非终态任务已完成。
-
-### 第二阶段：稳定性（已完成）
-
-1. 账号锁租约与心跳已实现。
-2. `_script()` 记录 PID 并轮询取消状态。
-3. `cancel_task()` 终止子进程。
-4. 每个阶段执行前 `_ensure_active()` 检查任务状态。
-
-### 第三阶段：真实验收（待用户提供凭证）
-
-按顺序跑：
-
-```powershell
-$env:QA_COOKIE = "..."
-$env:K3_COOKIE = "..."
-$env:QA_MODEL_PROVIDER = "openai"
-$env:QA_MODEL_API_URL = "..."
-$env:QA_MODEL_API_KEY = "..."
-$env:QA_MODEL_NAME = "..."
-$env:QA_API_TOKEN = "..."
-
-python -m py_compile scripts/*.py
-python scripts/server.py
-```
-
-然后：
-
-1. 创建 1 题 run_only 任务，验证采集与报告。
-2. 用 `BUDGET_EXCEEDED` 测试环境验证 PAUSED/resume。
-3. 创建 expand_and_run 任务，验证 WAIT_CONFIRM。
-4. 用 `config/anchors.json` / `config/anchors.full.json` 跑真实模型校准。
-5. 用原始 score 报告做逐字无损对照。
-
----
-
-## 10. 不要踩的坑
-
-1. **不要把 Cookie 写进 cURL 文件、配置或报告**，只走环境变量。
-2. **不要覆盖 profile**，修改要生成新版本。
-3. **不要沿用上一轮判定**，每轮必须基于当前答案重判。
-4. **不要把 `BUDGET_EXCEEDED` 当普通失败重试**。
-5. **`filter_field_confirmed=false` 必须停在 WAIT_CONFIRM**。
-6. **`web-data-fetch` 文档与代码有偏差**：以代码为准，`fetch.py` 不读 `request.json`。
-7. **score 的 issues 归因允许一条归多个维度**，不要 used 去重。
-8. **`extra` 是扣分项，范围 `[min, 0]`**，不能按普通维度处理。
-9. **binary 报告的 summary 字数不要重算**，沿用原文。
-10. **修改 `runs/smoke10/` 前先确认**：它当前是 binary 回归基线样例。
-
----
-
-## 11. 交接结论
-
-代码主体已可用，HANDOFF 第一版列出的代码层缺口均已补齐。当前推荐下一步只剩：
+仍需真实环境验证：
 
 ```text
-真实凭证端到端验证 → 锚题校准 → score 原报告逐字验收 → 生产网关/备份
+线上 Cookie 与真实问答站点采集
+K3 取数、filter 和完整拓展流程
+真实模型 API 配额与限流表现
+线上批次的模型判读质量
+原始 score 报告逐字无损对照
+BUDGET_EXCEEDED / HTTP 500 / watchdog 真实异常场景
+多轮重跑与人工判读混合流程
 ```
 
-用户提供 API Key 和线上 Cookie 后，按第 9 节第三阶段逐项验收即可。
+---
+
+## 11. 安全边界与暂缓项
+
+当前平台仅面向公司可信内网小范围测试使用，不假设存在恶意攻击者。
+
+以下安全加固暂缓，扩大范围或接入公网前必须处理：
+
+```text
+1. 静态文件白名单
+   当前静态文件服务仍可能读取项目目录内非预期文件。
+
+2. XSS 与报告内容净化
+   用例文本、模型输出、报告 HTML 需要按上下文转义和净化。
+
+3. 报告链接 token
+   任务报告仍支持 query token；已发布快照通过链接访问，撤销后失效。
+
+4. SSRF 与路径输入约束
+   cURL URL、模板路径、审核文件路径需要增加白名单和目录约束。
+
+5. QA_API_TOKEN 管理员兼容
+   持有 token 的请求按 admin 处理，仅建议脚本环境短期兼容使用。
+
+6. 凭证加密
+   runs/.credentials.json 当前为 base64，不是强加密。
+
+7. 登录限流、请求体大小限制、安全响应头
+   当前未做完整防护。
+
+8. 公司统一身份
+   当前使用本地用户体系，尚未接入 SSO / OIDC。
+```
+
+已实现但不等同于安全加固：
+
+```text
+用户角色
+任务 owner 隔离
+最小审计
+凭证按用户命名空间
+```
+
+---
+
+## 12. 后续演进
+
+按优先级：
+
+```text
+1. 真实环境端到端验收
+2. 数据备份与恢复演练
+3. HTTPS 网关与账号接入
+4. 安全加固项
+5. PostgreSQL
+6. 对象存储
+7. KMS
+8. 多 worker / 多实例
+```
+
+PostgreSQL、对象存储与 KMS 不是当前小范围上线阻断项。
+
+---
+
+## 13. 历史变更摘要
+
+以下仅保留里程碑，详细实现说明见 Git 历史。
+
+```text
+初始阶段：
+  本地脚本、binary 报告、原型页面、smoke10 样例。
+
+平台化阶段：
+  score 报告、配置化、profile sha256、断点续跑、模型接口、取数拓展。
+
+服务化阶段：
+  REST 服务、SQLite 状态机、后台队列、前端联动、审计与鉴权。
+
+交互完善阶段：
+  工作台重构、任务抽屉、新建向导、批量操作、重跑、判卷标准删除。
+
+业务增强阶段：
+  表内标准优先、5xx 即时重试、人工判读、失败题稳定性、单一角色助手。
+
+模块化阶段：
+  前端 ES Module 拆分、bootstrap 接口、内置适配器、去本地 skill 化。
+
+上线准备阶段：
+  分页、localStorage 偏好、人工判读折叠、owner 隔离、Worker 稳定性、
+  配置外置、报告发布快照、模型重试与分批、最小审计、Docker Compose。
+```
+
+---
+
+## 14. 交接结论
+
+当前代码已具备公司内部小范围试用的基础能力。推荐下一步：
+
+```text
+1. 配置模型 API
+2. 使用 Docker Compose 部署
+3. 完成真实环境端到端验收
+4. 按第 11 节记录安全边界
+5. 规模扩大后再评估 PostgreSQL / 对象存储 / KMS
+```
