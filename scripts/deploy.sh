@@ -168,6 +168,17 @@ CURRENT_IMAGES=($(extract_images))
 # PostgreSQL 密码以云效 Secret 为准。
 # 避免此前手工改过库密码后，云效部署使用 Secret 密码导致认证失败。
 sync_postgres_password() {
+  if [ -z "${POSTGRES_USER:-}" ]; then
+    POSTGRES_USER="$(read_env_value POSTGRES_USER)"
+  fi
+  if [ -z "${POSTGRES_DB:-}" ]; then
+    POSTGRES_DB="$(read_env_value POSTGRES_DB)"
+  fi
+  if [ -z "${POSTGRES_PASSWORD:-}" ]; then
+    POSTGRES_PASSWORD="$(read_env_value POSTGRES_PASSWORD)"
+  fi
+  export POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD
+
   if [ -z "${POSTGRES_PASSWORD:-}" ]; then
     log "警告: POSTGRES_PASSWORD 未注入，跳过数据库密码同步"
     return 0
@@ -176,6 +187,16 @@ sync_postgres_password() {
     log "警告: qa-platform-postgres 未运行，跳过数据库密码同步"
     return 0
   fi
+
+  local waited=0
+  while [ "$waited" -lt 60 ]; do
+    if docker exec qa-platform-postgres pg_isready \
+        -U "${POSTGRES_USER:-qa}" -d "${POSTGRES_DB:-qa_platform}" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
 
   local escaped
   escaped="$(printf '%s' "$POSTGRES_PASSWORD" | sed "s/'/''/g")"
@@ -186,12 +207,13 @@ sync_postgres_password() {
   log "数据库密码已与部署 Secret 对齐"
 }
 
-log "重建服务（含 gateway，重新解析 web/api 上游）..."
-$DC up -d --force-recreate
+log "启动 PostgreSQL 并对齐数据库密码..."
+$DC up -d --no-deps postgres >/dev/null
 sync_postgres_password
 
-# API 在启动时连接数据库，因此密码同步后需要再重建一次 API 与 gateway。
-$DC up -d --no-deps --force-recreate api gateway >/dev/null
+log "重建 web/api/gateway（含 gateway，重新解析 web/api 上游）..."
+$DC up -d --no-deps --force-recreate web api >/dev/null
+$DC up -d --no-deps --force-recreate gateway >/dev/null
 
 curl_check() {
   if command -v curl >/dev/null 2>&1; then

@@ -70,6 +70,8 @@ def test_deploy_script_uses_reference_contract():
     assert "source \".env\"" not in text
     assert "sync_postgres_password" in text
     assert "ALTER ROLE" in text
+    assert "$DC up -d --no-deps postgres" in text
+    assert "$DC up -d --no-deps --force-recreate web api" in text
     assert "已回滚" in text
     assert "--prune" in text
 
