@@ -76,7 +76,8 @@ def _table_columns(conn, table):
         rows = conn.execute(
             "SELECT column_name FROM information_schema.columns WHERE table_name=%s",
             (table,)).fetchall()
-        return {r[0] for r in rows}
+        # psycopg dict_row 返回 dict；普通 cursor 返回 tuple，两种都兼容。
+        return {r["column_name"] if isinstance(r, dict) else r[0] for r in rows}
     return {r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)}
 
 

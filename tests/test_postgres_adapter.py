@@ -35,6 +35,25 @@ def test_postgres_schema_uses_identity_and_double_precision():
     assert "expires_at DOUBLE PRECISION" in sql
 
 
+def test_table_columns_supports_dict_rows():
+    class FakeConn:
+        def execute(self, sql, params=()):
+            class R:
+                def fetchall(self):
+                    return [{"column_name": "expires_at"}, {"column_name": "heartbeat_at"}]
+            return R()
+
+    import platform_config as cfgmod
+    import platform_store as store
+    old = store._is_pg
+    store._is_pg = lambda: True
+    try:
+        assert store._table_columns(FakeConn(), "account_locks") == {
+            "expires_at", "heartbeat_at"}
+    finally:
+        store._is_pg = old
+
+
 def test_migration_script_exists_and_uses_psycopg():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
