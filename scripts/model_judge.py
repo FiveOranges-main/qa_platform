@@ -104,7 +104,7 @@ def _call_chat_once(messages, temperature=0):
     req = urllib.request.Request(
         url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         headers=headers, method="POST")
-    timeout = load_config()["model"].get("timeout", 120)
+    timeout = int(load_config()["model"].get("timeout", 300) or 300)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     return _parse_response(provider, data)

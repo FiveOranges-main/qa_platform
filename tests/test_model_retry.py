@@ -40,6 +40,18 @@ def test_call_chat_stops_after_retry_limit(monkeypatch):
     assert len(calls) >= 2
 
 
+def test_model_env_numeric_types(monkeypatch):
+    monkeypatch.setenv("QA_MODEL_TIMEOUT", "300")
+    monkeypatch.setenv("QA_JUDGE_BATCH_SIZE", "3")
+    monkeypatch.setenv("QA_MODEL_RETRY_LIMIT", "2")
+    monkeypatch.setenv("QA_MODEL_RETRY_BACKOFF", "1.5")
+    cfg = cfgmod.load_config()["model"]
+    assert isinstance(cfg["timeout"], int)
+    assert isinstance(cfg["judge_batch_size"], int)
+    assert isinstance(cfg["retry_limit"], int)
+    assert isinstance(cfg["retry_backoff_seconds"], float)
+
+
 def test_judge_batches_cases(monkeypatch):
     monkeypatch.setenv("QA_JUDGE_BATCH_SIZE", "2")
     monkeypatch.setenv("QA_MODEL_RETRY_LIMIT", "0")

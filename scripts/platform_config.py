@@ -89,16 +89,27 @@ def _apply_env_overrides(cfg, root: Path):
                 pass
 
     model = cfg["model"]
-    for key, env in (("provider", "QA_MODEL_PROVIDER"), ("api_url", "QA_MODEL_API_URL"),
-                     ("api_key_env", "QA_MODEL_API_KEY_ENV"), ("name", "QA_MODEL_NAME"),
-                     ("version", "QA_MODEL_VERSION"), ("timeout", "QA_MODEL_TIMEOUT"),
-                     ("anchors_file", "QA_ANCHORS_FILE"),
-                     ("anchor_batch_size", "QA_ANCHOR_BATCH_SIZE"),
-                     ("judge_batch_size", "QA_JUDGE_BATCH_SIZE"),
-                     ("retry_limit", "QA_MODEL_RETRY_LIMIT"),
-                     ("retry_backoff_seconds", "QA_MODEL_RETRY_BACKOFF")):
+    int_env = (("timeout", "QA_MODEL_TIMEOUT"),
+               ("anchor_batch_size", "QA_ANCHOR_BATCH_SIZE"),
+               ("judge_batch_size", "QA_JUDGE_BATCH_SIZE"),
+               ("retry_limit", "QA_MODEL_RETRY_LIMIT"))
+    str_env = (("provider", "QA_MODEL_PROVIDER"), ("api_url", "QA_MODEL_API_URL"),
+               ("api_key_env", "QA_MODEL_API_KEY_ENV"), ("name", "QA_MODEL_NAME"),
+               ("version", "QA_MODEL_VERSION"), ("anchors_file", "QA_ANCHORS_FILE"))
+    for key, env in str_env:
         if os.environ.get(env):
             model[key] = os.environ[env]
+    for key, env in int_env:
+        if os.environ.get(env):
+            try:
+                model[key] = int(os.environ[env])
+            except ValueError:
+                pass
+    if os.environ.get("QA_MODEL_RETRY_BACKOFF"):
+        try:
+            model["retry_backoff_seconds"] = float(os.environ["QA_MODEL_RETRY_BACKOFF"])
+        except ValueError:
+            pass
     if os.environ.get("QA_MODEL_TEMPERATURE"):
         try:
             model["temperature"] = float(os.environ["QA_MODEL_TEMPERATURE"])
