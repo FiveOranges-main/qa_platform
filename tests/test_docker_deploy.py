@@ -68,6 +68,8 @@ def test_deploy_script_uses_reference_contract():
     assert "HEALTH_URL" in text
     assert "read_env_value" in text
     assert "source \".env\"" not in text
+    assert "sync_postgres_password" in text
+    assert "ALTER ROLE" in text
     assert "已回滚" in text
     assert "--prune" in text
 
