@@ -26,14 +26,34 @@ HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"
 HEALTH_INTERVAL=3
 CONTAINER_NAME="${CONTAINER_NAME:-qa-platform-gateway}"
 
-if [ -f ".env" ]; then
-  set -a
-  # shellcheck disable=SC1090
-  source ".env"
-  set +a
-fi
+# 只从 .env 读取部署端口，不整份 source。
+# 否则 .env.example 中的占位符会覆盖云效注入的 Secret。
+read_env_value() {
+  local key="$1"
+  [ -f ".env" ] || return 0
+  awk -v key="$key" '
+    /^[[:space:]]*#/ { next }
+    index($0, "=") == 0 { next }
+    {
+      k=$0; sub(/=.*/, "", k); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k);
+      if (k == key) {
+        v=$0; sub(/^[^=]*=/, "", v);
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", v);
+        if ((v ~ /^".*"$/) || (v ~ /^\047.*\047$/)) v=substr(v, 2, length(v)-2);
+        print v;
+      }
+    }' ".env" | tail -n 1
+}
 
-HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:${GATEWAY_PORT:-${FRONT_HOST_PORT:-8765}}/api/health}"
+if [ -z "${GATEWAY_PORT:-}" ]; then
+  GATEWAY_PORT="$(read_env_value GATEWAY_PORT)"
+fi
+if [ -z "${FRONT_HOST_PORT:-}" ]; then
+  FRONT_HOST_PORT="$(read_env_value FRONT_HOST_PORT)"
+fi
+GATEWAY_PORT="${GATEWAY_PORT:-${FRONT_HOST_PORT:-8765}}"
+
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:${GATEWAY_PORT}/api/health}"
 
 log()  { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 fail() { log "错误: $*" >&2; exit 1; }

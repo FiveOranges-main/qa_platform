@@ -175,10 +175,14 @@ scripts/deploy.sh
 云效部署使用：
 
 ```bash
-cd /opt/qa_platform && bash scripts/deploy.sh "${FRONTEND_IMAGE}" "${BACKEND_IMAGE}"
+WEB_IMAGE="harbor.wnpoint.com/qa-platform/qa-platform-web:dev-${CI_COMMIT_ID}"
+API_IMAGE="harbor.wnpoint.com/qa-platform/qa-platform-api:dev-${CI_COMMIT_ID}"
+
+bash ${DEPLOY_DIR:-/data/qa_platform}/scripts/deploy.sh "$WEB_IMAGE" "$API_IMAGE"
 ```
 
 `deploy.sh` 负责项目级 Harbor 登录、web/api 镜像拉取、`# managed by deploy.sh` 镜像行更新、Compose 全量重建、gateway 健康检查和失败回滚。
+脚本只从 `.env` 读取端口变量，不整份加载 `.env`，确保云效 Secret 优先。
 
 ---
 

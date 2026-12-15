@@ -338,11 +338,17 @@ docker compose --profile migrate run --rm migrate
 # managed by deploy.sh
 ```
 
-部署脚本示例：
+云效部署脚本示例：
 
 ```bash
-cd /opt/qa_platform && bash scripts/deploy.sh "${FRONTEND_IMAGE}" "${BACKEND_IMAGE}"
+WEB_IMAGE="harbor.wnpoint.com/qa-platform/qa-platform-web:dev-${CI_COMMIT_ID}"
+API_IMAGE="harbor.wnpoint.com/qa-platform/qa-platform-api:dev-${CI_COMMIT_ID}"
+
+bash ${DEPLOY_DIR:-/data/qa_platform}/scripts/deploy.sh "$WEB_IMAGE" "$API_IMAGE"
 ```
+
+脚本只从 `.env` 读取 `GATEWAY_PORT` / `FRONT_HOST_PORT`，不会整份加载 `.env`。
+云效 Secret 优先，不会被 `.env` 中的占位符覆盖。
 
 脚本会完成：
 
