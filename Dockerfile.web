@@ -1,0 +1,5 @@
+FROM docker.m.daocloud.io/library/nginx:1.27-alpine
+
+COPY prototype /usr/share/nginx/html
+
+EXPOSE 80

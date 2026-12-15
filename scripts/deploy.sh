@@ -1,145 +1,190 @@
 #!/usr/bin/env bash
+#
+# deploy.sh —— 刷新 docker-compose.yml 中的 web/api 镜像并重启 qa-platform。
+#
+# 用法：
+#   ./deploy.sh <web镜像> <api镜像>
+#   ./deploy.sh --prune <web镜像> <api镜像>
+#
+# 示例：
+#   ./deploy.sh \
+#     harbor.wnpoint.com/qa-platform/qa-platform-web:dev-99c4b122 \
+#     harbor.wnpoint.com/qa-platform/qa-platform-api:dev-99c4b122
+#
+# 说明：
+#   - web/api 的 image 行必须带 “# managed by deploy.sh”
+#   - 使用项目级 DOCKER_CONFIG 登录 Harbor，不污染全局 docker login
+#   - 拉取失败不修改 compose 文件
+#   - 健康检查失败自动回滚到上一组镜像
+#   - 敏感值只从环境变量读取，不写入仓库
 set -euo pipefail
 
-# 云效部署入口：
-#   bash scripts/deploy.sh "${QA_PLATFORM_IMAGE}"
-#
-# 也可不传参数，由 CI_COMMIT_ID / CI_COMMIT_SHA 拼接镜像地址。
-# 敏感值来自部署机环境变量或云效 Secret，不写入脚本。
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-DEPLOY_DIR="${DEPLOY_DIR:-/opt/qa_platform}"
-GIT_REPO_URL="${GIT_REPO_URL:-https://zhiyuanyundao-cn-hangzhou.devops.aliyuncs.com/codeup/qa_platform/qa_platform.git}"
-GIT_BRANCH="${GIT_BRANCH:-develop}"
-HARBOR_REGISTRY="${HARBOR_REGISTRY:-harbor.wnpoint.com}"
-HARBOR_PROJECT="${HARBOR_PROJECT:-onto-qa}"
-IMAGE_NAME="${IMAGE_NAME:-qa-platform}"
-FRONT_HOST_PORT="${FRONT_HOST_PORT:-8765}"
-HEALTH_PATH="${HEALTH_PATH:-/api/health}"
-SKIP_GIT_PULL="${SKIP_GIT_PULL:-0}"
+COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
+HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"
+HEALTH_INTERVAL=3
+CONTAINER_NAME="${CONTAINER_NAME:-qa-platform-gateway}"
 
-export_if_set() {
-  local key="$1"
-  if [ -n "${!key:-}" ]; then
-    export "$key"
+if [ -f ".env" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  source ".env"
+  set +a
+fi
+
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:${GATEWAY_PORT:-${FRONT_HOST_PORT:-8765}}/api/health}"
+
+log()  { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+fail() { log "错误: $*" >&2; exit 1; }
+
+PRUNE=0
+[ "${1:-}" = "--prune" ] && { PRUNE=1; shift; }
+NEW_WEB_IMAGE="${1:-}"
+NEW_API_IMAGE="${2:-}"
+
+[ -n "$NEW_WEB_IMAGE" ] || fail "用法: $0 [--prune] <web镜像> <api镜像>"
+[ -n "$NEW_API_IMAGE" ] || fail "缺少 api 镜像"
+
+[ -f "$COMPOSE_FILE" ] || fail "未找到 $COMPOSE_FILE"
+[ -f "nginx.conf" ] || fail "未找到 nginx.conf，gateway 需要它串联 web/api"
+command -v docker >/dev/null 2>&1 || fail "未找到 docker 命令"
+
+if docker compose version >/dev/null 2>&1; then
+  DC="docker compose"
+elif command -v docker-compose >/dev/null 2>&1; then
+  DC="docker-compose"
+else
+  fail "未找到 docker compose"
+fi
+
+extract_images() {
+  awk '/^[[:space:]]*image:.*# managed by deploy.sh/ {
+    n++;
+    line=$0; sub(/#.*/, "", line); sub(/^[[:space:]]*image:[[:space:]]*/, "", line); gsub(/[[:space:]]+$/, "", line);
+    if (n == 1) web=line; else if (n == 2) api=line;
+  }
+  END { print web; if (api != "") print api }' "$COMPOSE_FILE"
+}
+
+OLD_IMAGES=($(extract_images))
+OLD_WEB_IMAGE="${OLD_IMAGES[0]:-}"
+OLD_API_IMAGE="${OLD_IMAGES[1]:-}"
+[ -n "$OLD_WEB_IMAGE" ] || fail "未在 $COMPOSE_FILE 中找到第 1 个受管 image 行（web）"
+[ -n "$OLD_API_IMAGE" ] || fail "未在 $COMPOSE_FILE 中找到第 2 个受管 image 行（api）"
+
+log "当前 web 镜像: $OLD_WEB_IMAGE"
+log "当前 api 镜像: $OLD_API_IMAGE"
+log "目标 web 镜像: $NEW_WEB_IMAGE"
+log "目标 api 镜像: $NEW_API_IMAGE"
+
+PULL_DOCKER_CONFIG=""
+cleanup_pull_docker_config() {
+  if [ -n "$PULL_DOCKER_CONFIG" ] && [ -d "$PULL_DOCKER_CONFIG" ]; then
+    rm -rf "$PULL_DOCKER_CONFIG"
+  fi
+}
+trap cleanup_pull_docker_config EXIT
+
+setup_pull_credentials() {
+  local reg=""
+  local first_seg="${NEW_WEB_IMAGE%%/*}"
+  case "$first_seg" in
+    *.*|*:*) reg="$first_seg" ;;
+  esac
+
+  local user="${HARBOR_USERNAME:-${HARBOR_USER:-}}"
+  local pass="${HARBOR_PASSWORD:-}"
+
+  if [ -n "$reg" ] && [ -n "$user" ] && [ -n "$pass" ]; then
+    PULL_DOCKER_CONFIG="$(mktemp -d "${TMPDIR:-/tmp}/qa-platform-docker-config.XXXXXX")" || fail "无法创建临时凭据目录"
+    log "使用项目级凭据登录 $reg（独立 DOCKER_CONFIG）..."
+    printf '%s' "$pass" | docker --config "$PULL_DOCKER_CONFIG" login "$reg" \
+      --username "$user" --password-stdin >/dev/null 2>&1 \
+      || fail "镜像仓库登录失败: $reg"
+    export DOCKER_CONFIG="$PULL_DOCKER_CONFIG"
+    log "拉取凭据已隔离: DOCKER_CONFIG=$PULL_DOCKER_CONFIG"
+  elif [ -n "${HARBOR_DOCKER_CONFIG:-}" ] && [ -d "$HARBOR_DOCKER_CONFIG" ]; then
+    export DOCKER_CONFIG="$HARBOR_DOCKER_CONFIG"
+    log "使用项目级 Docker 凭据目录: $DOCKER_CONFIG"
+  else
+    log "警告: 未配置项目级拉取凭据，使用全局 docker login（可能有跨项目互踢风险）"
+  fi
+}
+setup_pull_credentials
+
+pull_or_exist() {
+  local ref="$1"
+  if docker pull "$ref" >/dev/null 2>&1; then
+    log "新镜像拉取成功: $ref"
+  elif docker image inspect "$ref" >/dev/null 2>&1; then
+    log "远端拉取不可用，使用本地已有镜像: $ref"
+  else
+    fail "镜像 $ref 拉取失败且本地不存在"
+  fi
+}
+pull_or_exist "$NEW_WEB_IMAGE"
+pull_or_exist "$NEW_API_IMAGE"
+
+update_images() {
+  local web_ref="$1" api_ref="$2"
+  local tmp_file
+  tmp_file="$(mktemp "$COMPOSE_FILE.tmp.XXXXXX")" || fail "无法创建临时文件"
+  awk -v web_ref="$web_ref" -v api_ref="$api_ref" '
+    /^[[:space:]]*image:.*# managed by deploy.sh/ {
+      n++;
+      if (n == 1) sub(/^[[:space:]]*image:.*# managed by deploy.sh/, "    image: " web_ref "  # managed by deploy.sh");
+      else if (n == 2) sub(/^[[:space:]]*image:.*# managed by deploy.sh/, "    image: " api_ref "  # managed by deploy.sh");
+    }
+    { print }
+  ' "$COMPOSE_FILE" > "$tmp_file" && mv -f "$tmp_file" "$COMPOSE_FILE"
+}
+update_images "$NEW_WEB_IMAGE" "$NEW_API_IMAGE"
+
+CURRENT_IMAGES=($(extract_images))
+[ "${CURRENT_IMAGES[0]:-}" = "$NEW_WEB_IMAGE" ] || fail "更新 $COMPOSE_FILE 失败：web image 未匹配"
+[ "${CURRENT_IMAGES[1]:-}" = "$NEW_API_IMAGE" ] || fail "更新 $COMPOSE_FILE 失败：api image 未匹配"
+
+log "重建服务（含 gateway，重新解析 web/api 上游）..."
+$DC up -d --force-recreate
+
+curl_check() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -sf --max-time 5 -o /dev/null "$HEALTH_URL"
+  else
+    wget -q -T 5 -O /dev/null "$HEALTH_URL"
   fi
 }
 
-require_value() {
-  local key="$1"
-  if [ -z "${!key:-}" ]; then
-    echo "缺少环境变量: $key" >&2
-    exit 1
+log "等待健康检查（最长 ${HEALTH_TIMEOUT}s）：$HEALTH_URL ..."
+STATUS="unknown"
+WAITED=0
+while [ "$WAITED" -lt "$HEALTH_TIMEOUT" ]; do
+  if curl_check; then
+    STATUS="healthy"
+    break
   fi
-}
-
-build_image_name() {
-  local passed="${1:-}"
-  if [ -n "$passed" ]; then
-    echo "$passed"
-    return
-  fi
-  if [ -n "${QA_PLATFORM_IMAGE:-}" ]; then
-    echo "$QA_PLATFORM_IMAGE"
-    return
-  fi
-  local commit="${CI_COMMIT_ID:-${CI_COMMIT_SHA:-}}"
-  if [ -z "$commit" ]; then
-    echo "缺少 QA_PLATFORM_IMAGE / CI_COMMIT_ID / CI_COMMIT_SHA" >&2
-    exit 1
-  fi
-  commit="${commit:0:8}"
-  echo "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:dev-${commit}"
-}
-
-for key in FRONT_BIND_HOST FRONT_HOST_PORT POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD \
-           QA_MODEL_PROVIDER QA_MODEL_API_URL QA_MODEL_API_KEY QA_MODEL_NAME \
-           QA_MODEL_VERSION QA_ADMIN_USER QA_ADMIN_PASSWORD QA_ALLOWED_ORIGINS \
-           QA_JUDGE_BATCH_SIZE QA_MODEL_RETRY_LIMIT QA_MODEL_RETRY_BACKOFF \
-           QA_LOCK_WAIT_SECONDS; do
-  export_if_set "$key"
+  CONTAINER_HEALTH="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$CONTAINER_NAME" 2>/dev/null || true)"
+  log "未就绪（容器 $CONTAINER_NAME 状态: ${CONTAINER_HEALTH:-无 healthcheck}，已等待 ${WAITED}s）..."
+  sleep "$HEALTH_INTERVAL"
+  WAITED=$((WAITED + HEALTH_INTERVAL))
 done
 
-IMAGE="$(build_image_name "${1:-}")"
-echo "目标镜像: ${IMAGE}"
-
-command -v docker >/dev/null 2>&1 || { echo "未找到 docker" >&2; exit 1; }
-command -v git >/dev/null 2>&1 || { echo "未找到 git" >&2; exit 1; }
-command -v curl >/dev/null 2>&1 || { echo "未找到 curl" >&2; exit 1; }
-
-mkdir -p "$DEPLOY_DIR"
-cd "$DEPLOY_DIR"
-
-if [ ! -f docker-compose.yml ]; then
-  echo "首次部署：克隆代码到 ${DEPLOY_DIR}"
-  git clone -b "$GIT_BRANCH" "$GIT_REPO_URL" .
-elif [ "$SKIP_GIT_PULL" != "1" ]; then
-  echo "更新部署代码：${GIT_BRANCH}"
-  git checkout "$GIT_BRANCH"
-  git pull --ff-only origin "$GIT_BRANCH"
+if [ "$STATUS" != "healthy" ]; then
+  log "部署失败：健康检查未通过，执行回滚"
+  update_images "$OLD_WEB_IMAGE" "$OLD_API_IMAGE"
+  $DC up -d --force-recreate
+  log "已回滚，请检查容器日志: docker logs $CONTAINER_NAME"
+  exit 1
 fi
 
-if [ ! -f .env ]; then
-  echo "首次部署：生成 .env"
-  require_value POSTGRES_PASSWORD
-  require_value QA_ADMIN_PASSWORD
-  umask 077
-  cat > .env <<EOF
-FRONT_BIND_HOST=${FRONT_BIND_HOST:-0.0.0.0}
-FRONT_HOST_PORT=${FRONT_HOST_PORT:-8765}
-POSTGRES_DB=${POSTGRES_DB:-qa_platform}
-POSTGRES_USER=${POSTGRES_USER:-qa}
-POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-QA_DATABASE_BACKEND=postgres
-QA_MODEL_PROVIDER=${QA_MODEL_PROVIDER:-openai}
-QA_MODEL_API_URL=${QA_MODEL_API_URL:-https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1}
-QA_MODEL_API_KEY=${QA_MODEL_API_KEY:-}
-QA_MODEL_NAME=${QA_MODEL_NAME:-deepseek-v4.1-flash}
-QA_MODEL_VERSION=${QA_MODEL_VERSION:-deepseek-v4.1-flash}
-QA_ADMIN_USER=${QA_ADMIN_USER:-admin}
-QA_ADMIN_PASSWORD=${QA_ADMIN_PASSWORD}
-QA_JUDGE_BATCH_SIZE=${QA_JUDGE_BATCH_SIZE:-0}
-QA_MODEL_RETRY_LIMIT=${QA_MODEL_RETRY_LIMIT:-2}
-QA_MODEL_RETRY_BACKOFF=${QA_MODEL_RETRY_BACKOFF:-1}
-QA_LOCK_WAIT_SECONDS=${QA_LOCK_WAIT_SECONDS:-60}
-QA_ALLOWED_ORIGINS=${QA_ALLOWED_ORIGINS:-}
-EOF
-  chmod 600 .env
+if [ "$PRUNE" -eq 1 ]; then
+  for ref in "$OLD_WEB_IMAGE" "$OLD_API_IMAGE"; do
+    [ -z "$ref" ] && continue
+    if [ "$ref" != "$NEW_WEB_IMAGE" ] && [ "$ref" != "$NEW_API_IMAGE" ]; then
+      docker image rm "$ref" >/dev/null 2>&1 && log "已清理旧镜像: $ref" || true
+    fi
+  done
 fi
 
-# Harbor 登录：使用独立 DOCKER_CONFIG，不污染全局登录态。
-if [ -n "${HARBOR_USER:-}" ] || [ -n "${HARBOR_PASSWORD:-}" ]; then
-  require_value HARBOR_USER
-  require_value HARBOR_PASSWORD
-  export DOCKER_CONFIG="$(mktemp -d)"
-  trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-  printf '%s' "$HARBOR_PASSWORD" | docker login "$HARBOR_REGISTRY" \
-    -u "$HARBOR_USER" --password-stdin
-fi
-
-HAS_PREVIOUS=0
-if docker image inspect qa-platform:latest >/dev/null 2>&1; then
-  docker tag qa-platform:latest qa-platform:previous
-  HAS_PREVIOUS=1
-fi
-
-echo "拉取镜像"
-docker pull "$IMAGE"
-docker tag "$IMAGE" qa-platform:latest
-
-echo "重建 front 与 qa-platform"
-docker compose up -d --no-build --force-recreate qa-platform front
-
-echo "健康检查"
-if curl -fsS --max-time 15 "http://127.0.0.1:${FRONT_HOST_PORT}${HEALTH_PATH}"; then
-  echo ""
-  echo "部署完成: ${IMAGE}"
-  exit 0
-fi
-
-echo "健康检查失败" >&2
-if [ "$HAS_PREVIOUS" = "1" ]; then
-  echo "回滚到上一版本" >&2
-  docker tag qa-platform:previous qa-platform:latest
-  docker compose up -d --no-build --force-recreate qa-platform front
-fi
-exit 1
+log "部署完成 ✔ web: $NEW_WEB_IMAGE / api: $NEW_API_IMAGE"

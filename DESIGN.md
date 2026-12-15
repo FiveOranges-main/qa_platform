@@ -138,9 +138,9 @@ PostgreSQL/SQLite      任务产物与报告快照       采集/取数/报告规
 当前推荐部署形态：
 
 ```text
-front / qa-platform / postgres 三个 Docker Compose 服务
-front 是唯一对外入口
-Web 服务与后台 worker 在 qa-platform 同一进程内运行
+web / api / postgres / gateway 四个 Docker Compose 服务
+gateway 是唯一对外入口，nginx.conf 串联 web 与 api
+web 提供静态前端，api 在同一进程内运行 Web API 与后台 worker
 PostgreSQL、runs/、profiles/、config/ 通过 volume 持久化
 ```
 
@@ -496,10 +496,12 @@ QA_ALLOWED_ORIGINS
 当前提供：
 
 ```text
-Dockerfile
+Dockerfile.web
+Dockerfile.api
 docker-compose.yml
 docker-entrypoint.sh
 nginx.conf
+scripts/deploy.sh
 .dockerignore
 .env.example
 ```
@@ -507,10 +509,11 @@ nginx.conf
 Compose 服务：
 
 ```text
-front        nginx，唯一对外入口
-qa-platform  Web + API + worker，仅内网 8765
-postgres     PostgreSQL，仅内网 5432
-migrate      一次性迁移任务，按需 profile 启动
+web         静态前端镜像，仅内网 80
+api         Web + API + worker，仅内网 8765
+postgres    PostgreSQL，仅内网 5432
+gateway     nginx 网关，唯一对外入口，通过 nginx.conf 串联 web/api
+migrate     一次性迁移任务，按需 profile 启动
 ```
 
 持久化目录：

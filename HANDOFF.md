@@ -30,7 +30,7 @@ binary / score 报告
 
 ```text
 公司内部可信测试环境
-front + qa-platform + postgres 组合部署
+web + api + postgres + gateway 组合部署
 PostgreSQL 状态库 + 本地报告目录
 不面向公网
 不假设存在恶意攻击者
@@ -162,7 +162,8 @@ data/
 ### 3.6 部署文件
 
 ```text
-Dockerfile
+Dockerfile.web
+Dockerfile.api
 docker-compose.yml
 docker-entrypoint.sh
 nginx.conf
@@ -171,13 +172,13 @@ scripts/deploy.sh
 .env.example
 ```
 
-云效部署使用单行入口：
+云效部署使用：
 
 ```bash
-cd /opt/qa_platform && bash scripts/deploy.sh "${QA_PLATFORM_IMAGE}"
+cd /opt/qa_platform && bash scripts/deploy.sh "${FRONTEND_IMAGE}" "${BACKEND_IMAGE}"
 ```
 
-`deploy.sh` 负责 Harbor 登录、镜像拉取、tag、首次 `.env` 初始化、Compose 重建、健康检查和失败回滚。
+`deploy.sh` 负责项目级 Harbor 登录、web/api 镜像拉取、`# managed by deploy.sh` 镜像行更新、Compose 全量重建、gateway 健康检查和失败回滚。
 
 ---
 
@@ -517,10 +518,11 @@ manual_reviewed / rejudged / judge_source=manual
 Compose 服务：
 
 ```text
-front        nginx，唯一对外入口
-qa-platform  Web + API + worker，仅内网 8765
-postgres     PostgreSQL，仅内网 5432
-migrate      一次性迁移任务，按需 profile 启动
+web         静态前端镜像，仅内网 80
+api         Web + API + worker，仅内网 8765
+postgres    PostgreSQL，仅内网 5432
+gateway     nginx 网关，唯一对外入口，通过 nginx.conf 串联 web/api
+migrate     一次性迁移任务，按需 profile 启动
 ```
 
 容器启动时 `docker-entrypoint.sh` 会：
@@ -543,9 +545,9 @@ migrate      一次性迁移任务，按需 profile 启动
 当前部署形态：
 
 ```text
-front 单入口
-单 Web 实例
-单后台 worker
+gateway 单入口
+web 静态镜像
+api 单实例 + 单后台 worker
 PostgreSQL 状态库
 本地报告目录
 ```
@@ -565,8 +567,8 @@ docker compose --profile migrate run --rm migrate
 ```text
 QA_DATABASE_BACKEND   sqlite 或 postgres
 QA_DATABASE_URL       PostgreSQL 连接串
-FRONT_BIND_HOST       front 对外绑定地址
-FRONT_HOST_PORT       front 对外端口
+FRONT_BIND_HOST       gateway 对外绑定地址
+GATEWAY_PORT          gateway 对外端口
 POSTGRES_DB
 POSTGRES_USER
 POSTGRES_PASSWORD

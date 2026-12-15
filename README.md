@@ -138,8 +138,8 @@ python scripts/manage_users.py reset <用户名>
 | `QA_SERVER_PORT` | 服务端口，默认 `8765` |
 | `QA_DATABASE_BACKEND` | 数据库后端：`sqlite`（默认）或 `postgres` |
 | `QA_DATABASE_URL` | PostgreSQL 连接串，使用 postgres 后端时必填 |
-| `FRONT_BIND_HOST` | Compose front 对外绑定地址，默认 `127.0.0.1` |
-| `FRONT_HOST_PORT` | Compose front 对外端口，默认 `8765` |
+| `FRONT_BIND_HOST` | Compose gateway 对外绑定地址，默认 `127.0.0.1` |
+| `GATEWAY_PORT` | Compose gateway 对外端口，默认 `8765` |
 | `POSTGRES_DB` | Compose PostgreSQL 数据库名 |
 | `POSTGRES_USER` | Compose PostgreSQL 用户名 |
 | `POSTGRES_PASSWORD` | Compose PostgreSQL 密码 |
@@ -242,20 +242,32 @@ Windows 也可使用：
 仓库提供：
 
 ```text
-Dockerfile
+Dockerfile.web
+Dockerfile.api
 docker-compose.yml
 docker-entrypoint.sh
 nginx.conf
+scripts/deploy.sh
 .dockerignore
 .env.example
 ```
 
-Compose 包含三个主要服务：
+Compose 包含四个主要服务：
 
 ```text
-front        nginx，唯一对外入口
-qa-platform  平台 Web + API + 后台 worker，只暴露内网 8765
-postgres     PostgreSQL 数据库，不对外暴露端口
+web       静态前端镜像，只暴露内网 80
+api       后端 Web + API + worker，只暴露内网 8765
+postgres  PostgreSQL 数据库，不对外暴露端口
+gateway   nginx 网关，唯一对外入口，通过 nginx.conf 串联 web/api
+```
+
+`nginx.conf` 路由：
+
+```text
+/         → web:80
+/api/     → api:8765
+/tasks    → api:8765
+/reports/ → api:8765
 ```
 
 部署步骤：
@@ -264,21 +276,29 @@ postgres     PostgreSQL 数据库，不对外暴露端口
 cp .env.example .env
 # 编辑 .env，填写 PostgreSQL 密码、模型 API、管理员初始密码等信息
 
-docker compose up -d --build
+docker compose up -d
+```
+
+如果使用本地构建镜像，可：
+
+```bash
+docker compose build web api
+docker compose up -d
 ```
 
 查看状态与日志：
 
 ```bash
 docker compose ps
-docker compose logs -f qa-platform
+docker compose logs -f api
+docker compose logs -f gateway
 docker compose logs -f postgres
 ```
 
 健康检查：
 
 ```bash
-curl http://127.0.0.1:${FRONT_HOST_PORT:-8765}/api/health
+curl http://127.0.0.1:${GATEWAY_PORT:-8765}/api/health
 ```
 
 数据持久化目录：
@@ -290,7 +310,7 @@ curl http://127.0.0.1:${FRONT_HOST_PORT:-8765}/api/health
 ./data/postgres   → PostgreSQL 数据目录
 ```
 
-首次启动时，PostgreSQL 自动建表；平台容器自动补齐默认配置和判卷标准。已有文件不会被覆盖。
+首次启动时，PostgreSQL 自动建表；api 容器自动补齐默认配置和判卷标准。已有文件不会被覆盖。
 
 默认只绑定本机：
 
@@ -304,7 +324,7 @@ curl http://127.0.0.1:${FRONT_HOST_PORT:-8765}/api/health
 FRONT_BIND_HOST=0.0.0.0
 ```
 
-如果同机部署网关，保持 `127.0.0.1`，由网关转发到 front 端口。
+如果同机部署网关，保持 `127.0.0.1`，由外层网关转发到 gateway 端口。
 
 如已有旧 SQLite 数据，可先执行迁移：
 
@@ -312,34 +332,32 @@ FRONT_BIND_HOST=0.0.0.0
 docker compose --profile migrate run --rm migrate
 ```
 
-更新流程：
+云效部署时，`docker-compose.yml` 中 web/api 的镜像行带有：
 
-```bash
-git pull origin main
-docker compose up -d --build
+```text
+# managed by deploy.sh
 ```
 
-云效部署时可使用 `scripts/deploy.sh` 作为单行入口：
+部署脚本示例：
 
 ```bash
-cd /opt/qa_platform && bash scripts/deploy.sh "${QA_PLATFORM_IMAGE}"
+cd /opt/qa_platform && bash scripts/deploy.sh "${FRONTEND_IMAGE}" "${BACKEND_IMAGE}"
 ```
 
 脚本会完成：
 
 ```text
-Harbor 登录（独立 DOCKER_CONFIG）
-拉取指定镜像
-tag 为 qa-platform:latest
-首次部署生成 .env
-重建 qa-platform 与 front
-/api/health 健康检查
-失败时回滚到上一镜像
+项目级 Harbor 登录（独立 DOCKER_CONFIG）
+拉取 web/api 镜像
+更新 compose 中受管 image 行
+全部重建服务（含 gateway）
+通过 gateway /api/health 检查
+失败时回滚到上一组镜像
 ```
 
 容器重建不会丢失挂载目录中的数据。
 
-当前 Docker 部署形态是单实例 Web + 单后台 worker + PostgreSQL，不适合直接开多个 worker 副本。
+当前 Docker 部署形态是单实例 api worker + PostgreSQL，不适合直接开多个 worker 副本。
 
 ---
 
