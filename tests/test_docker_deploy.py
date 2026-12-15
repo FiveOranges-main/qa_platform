@@ -18,7 +18,8 @@ def test_dockerfiles_split_web_and_api():
     web = (ROOT / "Dockerfile.web").read_text(encoding="utf-8")
     api = (ROOT / "Dockerfile.api").read_text(encoding="utf-8")
     assert "nginx:1.27-alpine" in web
-    assert "COPY prototype /usr/share/nginx/html" in web
+    assert "COPY prototype /usr/share/nginx/html/prototype" in web
+    assert "prototype/index.html /usr/share/nginx/html/index.html" in web
     assert "FROM docker.m.daocloud.io/library/python:3.12-slim" in api
     assert "COPY scripts ./scripts" in api
     assert 'CMD ["python", "scripts/server.py"]' in api
