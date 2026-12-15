@@ -319,6 +319,24 @@ git pull origin main
 docker compose up -d --build
 ```
 
+云效部署时可使用 `scripts/deploy.sh` 作为单行入口：
+
+```bash
+cd /opt/qa_platform && bash scripts/deploy.sh "${QA_PLATFORM_IMAGE}"
+```
+
+脚本会完成：
+
+```text
+Harbor 登录（独立 DOCKER_CONFIG）
+拉取指定镜像
+tag 为 qa-platform:latest
+首次部署生成 .env
+重建 qa-platform 与 front
+/api/health 健康检查
+失败时回滚到上一镜像
+```
+
 容器重建不会丢失挂载目录中的数据。
 
 当前 Docker 部署形态是单实例 Web + 单后台 worker + PostgreSQL，不适合直接开多个 worker 副本。

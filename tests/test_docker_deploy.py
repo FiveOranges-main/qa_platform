@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_docker_files_exist():
     for name in ("Dockerfile", "docker-compose.yml", ".dockerignore",
-                 ".env.example", "docker-entrypoint.sh", "nginx.conf"):
+                 ".env.example", "docker-entrypoint.sh", "nginx.conf",
+                 "scripts/deploy.sh"):
         assert (ROOT / name).is_file(), name
 
 
@@ -54,6 +55,17 @@ def test_dockerignore_excludes_local_secrets_and_data():
     for pattern in ("runs/", "data/", ".env", "config/users.json",
                     "config/local.env", "config/platform.json"):
         assert pattern in text
+
+
+def test_deploy_script_uses_isolated_docker_login_and_healthcheck():
+    text = (ROOT / "scripts" / "deploy.sh").read_text(encoding="utf-8")
+    assert "DOCKER_CONFIG=\"$(mktemp -d)\"" in text
+    assert "docker login \"$HARBOR_REGISTRY\"" in text
+    assert "docker pull \"$IMAGE\"" in text
+    assert "qa-platform:previous" in text
+    assert "docker compose up -d --no-build --force-recreate qa-platform front" in text
+    assert "curl -fsS --max-time 15" in text
+    assert "HEALTH_PATH" in text
 
 
 def test_gitignore_excludes_deploy_secrets():

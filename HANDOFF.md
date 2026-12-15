@@ -165,9 +165,19 @@ data/
 Dockerfile
 docker-compose.yml
 docker-entrypoint.sh
+nginx.conf
+scripts/deploy.sh
 .dockerignore
 .env.example
 ```
+
+云效部署使用单行入口：
+
+```bash
+cd /opt/qa_platform && bash scripts/deploy.sh "${QA_PLATFORM_IMAGE}"
+```
+
+`deploy.sh` 负责 Harbor 登录、镜像拉取、tag、首次 `.env` 初始化、Compose 重建、健康检查和失败回滚。
 
 ---
 
