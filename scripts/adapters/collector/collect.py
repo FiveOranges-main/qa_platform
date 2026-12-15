@@ -24,12 +24,22 @@ def http(method, url, headers, body, timeout=40):
 
 
 def resolve_stream(url, base=""):
-    if str(url or "").startswith("http://") or str(url or "").startswith("https://"):
-        return str(url)
+    value = str(url or "")
+    if value.startswith("http://") or value.startswith("https://"):
+        return value
+
     base = str(base or os.environ.get("QA_STREAM_ORIGIN") or "").rstrip("/")
     if not base:
         raise ValueError("SSE streamUrl 是相对路径，但配置里没有 base_url")
-    return urllib.parse.urljoin(base + "/", str(url).lstrip("/"))
+
+    # 站点返回的 streamUrl 以 / 开头时，是相对站点根路径，不是相对 API base。
+    # 例如 /api/v1/workspace/runs/<id>/stream 不应拼成 base_url + 同名前缀。
+    if value.startswith("/"):
+        parts = urllib.parse.urlsplit(base)
+        origin = "%s://%s" % (parts.scheme, parts.netloc) if parts.scheme and parts.netloc else base
+        return urllib.parse.urljoin(origin + "/", value.lstrip("/"))
+
+    return urllib.parse.urljoin(base + "/", value.lstrip("/"))
 
 
 def read_sse(url, headers, timeout=240, on_event=None):
