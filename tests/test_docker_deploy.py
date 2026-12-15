@@ -34,6 +34,8 @@ def test_compose_has_web_api_gateway_postgres():
     assert "./data/profiles:/app/profiles" in text
     assert "./data/config:/app/config" in text
     assert "./data/postgres:/var/lib/postgresql/data" in text
+    assert "QA_MODEL_TIMEOUT: ${QA_MODEL_TIMEOUT:-300}" in text
+    assert "QA_JUDGE_BATCH_SIZE: ${QA_JUDGE_BATCH_SIZE:-3}" in text
     assert "healthcheck:" in text
 
 

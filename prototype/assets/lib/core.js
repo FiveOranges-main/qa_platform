@@ -76,6 +76,7 @@ function statusBanner(t,detail){
   if(s==='PAUSED'||s==='FAILED'){
     if(/Cookie|登录态/i.test(err))return {cls:'bad',text:'缺少登录信息。',next:'在下方“补填被测 cURL”中重新粘贴请求，保存后继续运行。'};
     if(/issues|扣分点|校验失败/i.test(err))return {cls:'bad',text:'判读结果缺少扣分点。',next:'系统已自动补齐；如再次出现，请在“任务设置修正”里保存并重新运行。'};
+    if(/timed out|timeout|超时/i.test(err))return {cls:'bad',text:'模型判读超时。',next:'已采集答案会保留；请点击「继续运行」，系统会跳过采集并重新判读。'};
     if(/模型|MODEL|API_URL|API_KEY|自动判读/i.test(err))return {cls:'bad',text:'自动判读服务未就绪。',next:'在“任务设置修正”里确认自动判读并重新运行，或联系管理员检查模型服务。'};
     if(/未采集成功|502|Bad Gateway/i.test(err))return {cls:'bad',text:'仍有题目未采集成功。',next:'继续运行会只补未完成的题；若频繁 502，请稍后再试。'};
     return {cls:'bad',text:err||'任务已停止，原因见事件时间线。',next:'处理异常后点击「继续运行」。'};
