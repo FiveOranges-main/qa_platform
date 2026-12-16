@@ -23,8 +23,15 @@ def esc(s):
 
 
 def css_text():
-    p = Path(load_config()["paths"]["assets"]) / "report.css"
-    return p.read_text(encoding="utf-8") if p.exists() else ""
+    candidates = [
+        Path(load_config()["paths"]["assets"]) / "report.css",
+        Path(__file__).resolve().parent.parent / "assets" / "report.css",
+        Path(__file__).resolve().parent.parent / "prototype" / "assets" / "report.css",
+    ]
+    for p in candidates:
+        if p.exists():
+            return p.read_text(encoding="utf-8")
+    return ".wrap{max-width:1200px;margin:20px auto;font-family:system-ui,sans-serif}"
 
 
 def _read_json(path, default):

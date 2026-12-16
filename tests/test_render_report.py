@@ -61,6 +61,13 @@ def test_report_renders_rerun_compare_and_renamed_baseline(monkeypatch):
     assert "答案变化对比" not in html
 
 
+def test_css_text_reads_report_css():
+    css = render_report.css_text()
+    assert ".wrap" in css
+    assert ".card" in css
+    assert "box-sizing" in css
+
+
 def test_score_report_does_not_nest_style_tags():
     base = '<!doctype html><html><head><style>.a{color:red}</style></head><body><h2>issues</h2></body></html>'
     out = render_report._inject_score_addons(base, {}, [])

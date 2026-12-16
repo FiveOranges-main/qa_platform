@@ -12,6 +12,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY scripts ./scripts
 COPY prototype ./prototype
+COPY assets ./assets
 COPY config ./config
 COPY profiles ./profiles
 COPY README.md HANDOFF.md ./
