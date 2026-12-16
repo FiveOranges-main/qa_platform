@@ -373,11 +373,13 @@ def _build_summary(profile, validated):
 def _inject_score_addons(base, profile, validated):
     """三处纯加法注入：CSS / 标准表 / 每题明细 / 扣分总结。原文不重排、不改写。"""
     helper = _load_inject_module()
-    css_block = "<style>%s</style>" % SCORE_CSS
+    # base 已经有 <style> 时，只能追加 CSS 文本。
+    # 不能再插入一个完整 <style>...</style>，否则会形成嵌套 style，浏览器会忽略全部样式。
     if "</style>" in base:
-        base = base.replace("</style>", css_block + "</style>", 1)
+        base = base.replace("</style>", "\n" + SCORE_CSS + "\n</style>", 1)
     else:
-        base = css_block + base
+        base = "<style>%s</style>" % SCORE_CSS + base
+    base = base.replace("<style><style>", "<style>").replace("</style></style>", "</style>")
 
     pos = base.find("<h2")
     standard = _build_standard(profile)

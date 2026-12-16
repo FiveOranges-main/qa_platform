@@ -59,3 +59,12 @@ def test_report_renders_rerun_compare_and_renamed_baseline(monkeypatch):
     assert "重跑前后变化" in html
     assert "同标准历史基线（参考）" in html
     assert "答案变化对比" not in html
+
+
+def test_score_report_does_not_nest_style_tags():
+    base = '<!doctype html><html><head><style>.a{color:red}</style></head><body><h2>issues</h2></body></html>'
+    out = render_report._inject_score_addons(base, {}, [])
+    assert "<style><style>" not in out
+    assert "</style></style>" not in out
+    assert out.count("<style>") == out.count("</style>") == 1
+    assert ".std{" in out
