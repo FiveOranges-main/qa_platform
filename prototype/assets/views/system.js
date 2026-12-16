@@ -1,5 +1,6 @@
 import { S } from '../lib/state.js';
 import { api, esc, setBusy, toast, isAdmin, getSessionToken } from '../lib/core.js';
+import { renderPager } from '../lib/pager.js';
 
 const ROLE_LABELS = {admin: '管理员', tester: '测试员', viewer: '只读用户'};
 
@@ -55,7 +56,9 @@ function renderSystem(){
       <button class="btn ghost" onclick="resetUserPassword('${esc(u.username)}')">重置密码</button>
       <button class="btn ghost" onclick="deleteUser('${esc(u.username)}')">删除</button>
     </div></td></tr>`).join('')||'<tr><td colspan="5" class="muted">暂无用户，当前为本机匿名管理模式。</td></tr>';
-  const audit=(S.AUDIT||[]).map(a=>`<tr>
+  const auditData=S.AUDIT||{};
+  const auditRows=Array.isArray(auditData)?auditData:(auditData.items||[]);
+  const audit=auditRows.map(a=>`<tr>
     <td class="mono" data-label="时间">${esc(a.time)}</td>
     <td data-label="操作人">${esc(a.actor)}</td>
     <td data-label="角色">${esc(roleLabel(a.role))}</td>
@@ -67,7 +70,7 @@ function renderSystem(){
       <div class="kpi"><b>${esc(user.username||'本机')}</b><span>当前身份</span></div>
       <div class="kpi"><b>${esc(roleLabel(user.role))}</b><span>当前角色</span></div>
       <div class="kpi"><b>${(S.USERS||[]).length}</b><span>本地用户</span></div>
-      <div class="kpi"><b>${(S.AUDIT||[]).length}</b><span>最近审计</span></div>
+      <div class="kpi"><b>${auditRows.length}</b><span>本页审计</span></div>
     </div>
     <div class="card">
       <h3>本地用户</h3>
@@ -83,13 +86,21 @@ function renderSystem(){
     <div class="card">
       <div class="page-head"><h3 style="margin:0">操作审计</h3><div class="sp"></div><button class="btn ghost" onclick="refreshSystem()">刷新</button></div>
       <div class="system-table-wrap"><table class="system-table system-table-audit"><thead><tr><th>时间</th><th>操作人</th><th>角色</th><th>接口</th><th>状态</th><th>摘要</th></tr></thead><tbody>${audit}</tbody></table></div>
+      <div class="pager" id="auditPager"></div>
     </div>`;
+  const auditInfo=Array.isArray(auditData)
+    ?{page:1,totalPages:1,total:auditData.length}
+    :{page:Number(auditData.page||1),totalPages:Number(auditData.pages||1),total:Number(auditData.total||0)};
+  renderPager('auditPager',auditInfo,{view:'audit',sizes:[10,20,50]});
 }
 
 async function refreshSystem(){
   if(!isAdmin()){renderSystem();return}
   try{
-    const [users,audit]=await Promise.all([api('/api/users'),api('/api/audit')]);
+    const [users,audit]=await Promise.all([
+      api('/api/users'),
+      api('/api/audit?page='+S.PAGE.audit.page+'&size='+S.PAGE.audit.size)
+    ]);
     S.USERS=users||[];S.AUDIT=audit||[];
     renderSystem();
   }catch(e){toast('加载权限数据失败：'+e.message,'err')}

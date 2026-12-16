@@ -52,13 +52,14 @@ def test_lists_have_pagination_containers_and_state():
     assert 'id="taskPager"' in html
     assert 'id="reportPager"' in html
     for key in ("recent: {page:1, size:6}", "tasks: {page:1, size:20}",
-                "reports: {page:1, size:10}"):
+                "generated: {page:1, size:10}", "reports: {page:1, size:10}",
+                "audit: {page:1, size:50}"):
         assert key in state
     assert "export function paginate" in pager
     assert "export function renderPager" in pager
     assert "qa_platform_pagination_v1" in pager
     assert "function applyPagerPrefs" in qa
-    assert "savePagerPrefs({tasks:S.PAGE.tasks.size,reports:S.PAGE.reports.size})" in qa
+    assert "savePagerPrefs({tasks:S.PAGE.tasks.size,reports:S.PAGE.reports.size,audit:S.PAGE.audit.size})" in qa
     assert "function setPagerPage" in qa
     assert "function setPagerSize" in qa
 
@@ -77,6 +78,33 @@ def test_all_modules_exist():
         path = ASSETS / name
         assert path.exists(), name
         assert path.stat().st_size > 0, name
+
+
+def test_task_buttons_are_fixed_three():
+    tasks = _read(ASSETS / "views" / "tasks.js")
+    detail = _read(ASSETS / "views" / "detail.js")
+    assert ">查看详细</button>" in tasks
+    assert ">归档</button>" in tasks
+    assert ">删除</button>" in tasks
+    assert "taskDrawerActions" in detail
+    assert "publishCurrentReport" not in detail
+    assert "revokePublishedReport" not in detail
+
+
+def test_report_center_has_mine_and_square():
+    reports = _read(ASSETS / "views" / "reports.js")
+    assert "我的报告" in reports
+    assert "报告广场" in reports
+    assert "publishTaskReport" in reports
+    assert "revokePublishedReport" in reports
+
+
+def test_audit_default_page_size_is_50():
+    state = _read(ASSETS / "lib" / "state.js")
+    system = _read(ASSETS / "views" / "system.js")
+    assert "audit: {page:1, size:50}" in state
+    assert "api/audit?page=" in system
+    assert "size='+S.PAGE.audit.size" in system
 
 
 def test_module_imports_resolve():
@@ -98,6 +126,7 @@ def test_inline_handlers_are_exposed_to_window():
         "renderTaskCenter", "batchAction", "openTaskDetail", "saveManualReview",
         "setMode", "createTask", "saveProf", "deleteProf", "esc",
         "loginUser", "logoutUser", "createUser", "setUserRole", "refreshSystem",
+        "setReportTab", "publishTaskReport", "revokePublishedReport",
     }
     assert required <= names
 

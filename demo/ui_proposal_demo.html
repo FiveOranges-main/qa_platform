@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QA Platform 布局改造 Demo</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f9;color:#20242b;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;font-size:14px}
+.app{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+.side{background:#111827;color:#d1d5db;padding:22px 16px}
+.brand{display:flex;align-items:center;gap:10px;color:#fff;font-size:17px;font-weight:700;margin-bottom:26px}
+.brand .logo{width:30px;height:30px;border-radius:9px;background:#2563eb;display:grid;place-items:center}
+.nav{display:flex;flex-direction:column;gap:8px}
+.nav button{border:0;background:transparent;color:#cbd5e1;padding:10px 12px;border-radius:8px;text-align:left;cursor:pointer;font-size:14px}
+.nav button.active{background:#1f2937;color:#fff}
+.nav-group{margin-top:18px;font-size:11px;letter-spacing:.12em;color:#6b7280;padding-left:12px}
+.demo-flag{margin-top:28px;padding:12px;border:1px dashed #4b5563;border-radius:8px;color:#9ca3af;line-height:1.6}
+.main{padding:26px 30px;max-width:1500px;width:100%}
+.topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+.topbar h1{font-size:24px;margin:0}
+.topbar .hint{color:#6b7280}
+.btn{border:1px solid #d1d5db;background:#fff;padding:7px 12px;border-radius:7px;cursor:pointer;margin:0 4px 4px 0;font-size:13px}
+.btn.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.btn.danger{color:#b91c1c;border-color:#fecaca;background:#fff}
+.btn.ghost{background:#f9fafb}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-fixed{min-width:92px;text-align:center}
+.drawer-mask{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;z-index:20}
+.drawer-mask.on{display:block}
+.drawer-panel{position:fixed;right:0;top:0;bottom:0;width:430px;max-width:92vw;background:#fff;z-index:21;box-shadow:-12px 0 32px rgba(15,23,42,.16);transform:translateX(100%);transition:.2s;overflow:auto}
+.drawer-panel.on{transform:translateX(0)}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;padding:18px 20px;border-bottom:1px solid #e5e7eb;position:sticky;top:0;background:#fff}
+.drawer-body{padding:18px 20px}
+.drawer-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.drawer-actions button{width:100%}
+.drawer-section{border:1px solid #e5e7eb;border-radius:10px;padding:14px;margin-bottom:12px}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px;margin-bottom:18px;box-shadow:0 1px 2px rgba(16,24,40,.03)}
+.page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.page-head h2{margin:0;font-size:18px}
+.tabs{display:flex;gap:6px;border-bottom:1px solid #e5e7eb;margin-bottom:16px}
+.tab{border:0;background:transparent;padding:10px 16px;cursor:pointer;color:#6b7280;border-bottom:2px solid transparent}
+.tab.active{color:#2563eb;border-bottom-color:#2563eb;font-weight:600}
+.notice{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;padding:10px 12px;border-radius:8px;margin-bottom:14px;line-height:1.6}
+.muted{color:#6b7280}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sp{flex:1}
+.table-wrap{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:10px 12px;border-bottom:1px solid #eef0f3;text-align:left;vertical-align:middle}
+th{color:#6b7280;background:#f9fafb;font-weight:600}
+.badge{display:inline-block;padding:3px 8px;border-radius:999px;font-size:12px;border:1px solid #e5e7eb;background:#f9fafb}
+.badge.blue{color:#1d4ed8;background:#eff6ff;border-color:#bfdbfe}
+.badge.green{color:#15803d;background:#f0fdf4;border-color:#bbf7d0}
+.badge.orange{color:#b45309;background:#fffbeb;border-color:#fde68a}
+.badge.red{color:#b91c1c;background:#fef2f2;border-color:#fecaca}
+.title{font-weight:650;font-size:14px}
+.sub{color:#6b7280;font-size:12px;margin-top:4px}
+.report-item{display:grid;grid-template-columns:42px 1fr auto;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid #eef0f3}
+.report-item:last-child{border-bottom:0}
+.icon{width:38px;height:38px;border-radius:10px;background:#eff6ff;color:#2563eb;display:grid;place-items:center;font-size:18px}
+.actions{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.view{display:none}
+.view.on{display:block}
+.menu{position:relative}
+.menu-box{display:none;position:absolute;right:0;top:34px;z-index:5;background:#fff;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.12);padding:6px;min-width:130px}
+.menu-box button{display:block;width:100%;border:0;background:#fff;text-align:left;padding:7px 9px;border-radius:6px;cursor:pointer}
+.menu-box button:hover{background:#f3f4f6}
+.menu.open .menu-box{display:block}
+.pager{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:14px;flex-wrap:wrap}
+.pager button{border:1px solid #d1d5db;background:#fff;padding:5px 9px;border-radius:6px;cursor:pointer}
+.pager button.on{background:#2563eb;color:#fff;border-color:#2563eb}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.principle{border-left:4px solid #2563eb;background:#f8fafc;padding:12px 14px;border-radius:6px;margin:10px 0 16px}
+code{background:#f3f4f6;padding:2px 5px;border-radius:4px}
+@media(max-width:1000px){.app{grid-template-columns:1fr}.side{display:none}.main{padding:18px}.grid2{grid-template-columns:1fr}.report-item{grid-template-columns:36px 1fr}.actions{grid-column:2;justify-content:flex-start}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="logo">Q</span> QA Platform Demo</div>
+    <div class="nav">
+      <button class="active" data-view="reports">报告中心</button>
+      <button data-view="tasks">任务中心</button>
+      <button data-view="audit">权限与审计</button>
+    </div>
+    <div class="nav-group">说明</div>
+    <div class="demo-flag">这是布局提案 demo。<br>不影响当前项目代码。<br>确认后再落到项目。</div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div><h1 id="pageTitle">报告中心</h1><div class="hint">当前用户：伍佳懿 · Demo 数据</div></div>
+      <button class="btn ghost" onclick="alert('此页面为布局 demo，按钮不会操作真实数据。')">关于 Demo</button>
+    </div>
+
+    <section class="view on" id="view-reports">
+      <div class="card">
+        <div class="page-head">
+          <h2>报告中心</h2>
+          <div class="row">
+            <span class="badge blue">我的报告</span>
+            <span class="badge green">报告广场</span>
+          </div>
+        </div>
+
+        <div class="notice">
+          <b>权限口径已调整：</b><code>owner</code> 只用于判断“是不是我的”，不再表示“普通用户只能看自己的”。
+          <br>“我的报告”看自己生成的所有报告；“报告广场”看所有人已发布的报告。
+        </div>
+
+        <div class="tabs">
+          <button class="tab active" data-tab="mine">我的报告</button>
+          <button class="tab" data-tab="square">报告广场</button>
+        </div>
+
+        <div id="tab-mine">
+          <div class="principle">
+            <b>我的报告</b>：当前用户创建或拥有的报告，包含“未发布”和“已发布”。
+            可查看、下载、发布、取消发布、打开任务。
+          </div>
+
+          <div id="mineList"></div>
+        </div>
+
+        <div id="tab-square" style="display:none">
+          <div class="principle">
+            <b>报告广场</b>：所有用户已发布的报告。只展示发布版，提供查看和下载；不提供发布、取消发布、重跑等管理动作。
+          </div>
+
+          <div id="squareList"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-tasks">
+      <div class="card">
+        <div class="page-head"><h2>任务中心按钮重排</h2><span class="hint">列表只固定两个按钮：查看详细 / 删除</span></div>
+        <div class="notice">
+          新规则：任务列表只保留两个固定按钮。第一个永远是“查看详细”，打开抽屉；第二个永远是“删除”，移入回收站并二次确认。发布、下载、重跑、归档、续跑、人工判读等全部放进详情抽屉。
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>任务</th><th>状态</th><th>结果</th><th>固定按钮1</th><th>固定按钮2</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><div class="title">问数第一次测试</div><div class="sub">run_20261215_170341_a39735</div></td>
+                <td><span class="badge green">DONE</span> <span class="badge orange">未发布</span></td>
+                <td>83.9 分 · 12 题</td>
+                <td><button class="btn primary btn-fixed" onclick="openDemoDrawer('run_20261215_170341_a39735')">查看详细</button></td>
+                <td><button class="btn danger btn-fixed" onclick="confirmDelete()">删除</button></td>
+              </tr>
+              <tr>
+                <td><div class="title">售后 FAQ 回归</div><div class="sub">run_20261215_120101_a1b2c3</div></td>
+                <td><span class="badge green">DONE</span> <span class="badge blue">已发布</span></td>
+                <td>91.2 分 · 40 题</td>
+                <td><button class="btn primary btn-fixed" onclick="openDemoDrawer('run_20261215_120101_a1b2c3')">查看详细</button></td>
+                <td><button class="btn danger btn-fixed" onclick="confirmDelete()">删除</button></td>
+              </tr>
+              <tr>
+                <td><div class="title">BOM 反查补充集</div><div class="sub">run_20261215_160909_x9y8z7</div></td>
+                <td><span class="badge orange">WAIT_REVIEW</span></td>
+                <td>12 / 12 已采集</td>
+                <td><button class="btn primary btn-fixed" onclick="openDemoDrawer('run_20261215_160909_x9y8z7')">查看详细</button></td>
+                <td><button class="btn danger btn-fixed" onclick="confirmDelete()">删除</button></td>
+              </tr>
+              <tr>
+                <td><div class="title">销售退货抽检</div><div class="sub">run_20261214_180101_e4f5g6</div></td>
+                <td><span class="badge red">FAILED</span></td>
+                <td>模型判读超时</td>
+                <td><button class="btn primary btn-fixed" onclick="openDemoDrawer('run_20261214_180101_e4f5g6')">查看详细</button></td>
+                <td><button class="btn danger btn-fixed" onclick="confirmDelete()">删除</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="grid2" style="margin-top:14px">
+          <div class="principle" style="margin:0">
+            <b>任务中心只做两个动作</b><br>
+            看详情、删除。按钮含义永远不变，表格最清爽。
+          </div>
+          <div class="principle" style="margin:0;border-left-color:#dc2626">
+            <b>归档是什么</b><br>
+            归档是把非运行任务从默认列表收纳到“已归档”，不删数据、不删报告，可在归档筛选中取消归档。
+          </div>
+        </div>
+        <div class="hint" style="margin-top:12px">点击任意“查看详细”按钮，可以看到抽屉里保留的其他操作。</div>
+      </div>
+    </section>
+
+    <section class="view" id="view-audit">
+      <div class="card">
+        <div class="page-head">
+          <h2>操作审计</h2>
+          <div class="row">
+            <button class="btn ghost">刷新</button>
+            <select class="btn ghost"><option>每页 10 条</option><option selected>每页 20 条</option><option>每页 50 条</option></select>
+          </div>
+        </div>
+        <div class="notice">当前没有分页。Demo 方案：服务端返回 page/size/total，前端复用现有分页组件。</div>
+        <div class="row" style="margin-bottom:12px">
+          <input class="btn ghost" placeholder="搜索操作人 / 接口 / 关键字">
+          <button class="btn">筛选</button>
+        </div>
+        <div class="table-wrap">
+          <table id="auditTable">
+            <thead><tr><th>时间</th><th>操作人</th><th>接口</th><th>状态</th><th>摘要</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="pager" id="auditPager"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="drawer-mask" id="demoDrawerMask" onclick="closeDemoDrawer()"></div>
+<aside class="drawer-panel" id="demoDrawer">
+  <div class="drawer-head">
+    <div><b>任务详情抽屉</b><div class="sub" id="drawerTaskId">—</div></div>
+    <button class="btn ghost" onclick="closeDemoDrawer()">关闭 ×</button>
+  </div>
+  <div class="drawer-body">
+    <div class="drawer-section">
+      <b>任务信息</b>
+      <div class="sub" style="margin-top:6px" id="drawerTaskMeta">—</div>
+    </div>
+    <div class="drawer-section">
+      <b>报告与状态操作</b>
+      <div class="hint" style="margin:6px 0">这里保留所有低频或需要上下文的操作。</div>
+      <div class="drawer-actions" id="drawerActions"></div>
+    </div>
+    <div class="drawer-section">
+      <b>归档说明</b>
+      <div class="hint">归档会从默认任务列表隐藏任务，但不会删除数据或报告。归档任务可在“已归档”筛选中查看，并取消归档。</div>
+    </div>
+  </div>
+</aside>
+
+<script>
+const demoTasks = {
+  'run_20261215_170341_a39735':{title:'问数第一次测试',state:'DONE · 未发布',meta:'83.9 分 · 12 题',actions:['查看报告','下载报告','发布报告','重跑','归档']},
+  'run_20261215_120101_a1b2c3':{title:'售后 FAQ 回归',state:'DONE · 已发布',meta:'91.2 分 · 40 题',actions:['查看报告','下载报告','更新发布','取消发布','重跑','归档']},
+  'run_20261215_160909_x9y8z7':{title:'BOM 反查补充集',state:'WAIT_REVIEW',meta:'12 / 12 已采集',actions:['人工判读','查看详情','补填 cURL','重跑','归档']},
+  'run_20261214_180101_e4f5g6':{title:'销售退货抽检',state:'FAILED',meta:'模型判读超时',actions:['查看详情','继续运行','补填 cURL','重跑','归档']}
+};
+function openDemoDrawer(id){
+  const t=demoTasks[id]||{title:id,state:'—',meta:'—',actions:['查看详情']};
+  document.getElementById('drawerTaskId').textContent=id;
+  document.getElementById('drawerTaskMeta').innerHTML=`<b>${t.title}</b><br>${t.state} · ${t.meta}`;
+  document.getElementById('drawerActions').innerHTML=t.actions.map(a=>`<button class="btn ${a==='重跑'?'ghost':(a==='取消发布'?'danger':'')}" onclick="demoAction('${a}')">${a}</button>`).join('');
+  document.getElementById('demoDrawerMask').classList.add('on');
+  document.getElementById('demoDrawer').classList.add('on');
+}
+function closeDemoDrawer(){
+  document.getElementById('demoDrawerMask').classList.remove('on');
+  document.getElementById('demoDrawer').classList.remove('on');
+}
+function demoAction(name){
+  alert('Demo：'+name+' 按钮正式项目里会执行对应操作；删除/重跑/取消发布会二次确认。');
+}
+function confirmDelete(){
+  alert('Demo：删除会把任务移入回收站，不是彻底删除；正式项目里会二次确认。');
+}
+const mineReports = [
+  {title:'问数第一次测试', task:'run_20261215_170341_a39735', owner:'伍佳懿', profile:'customer-faq-v5', score:'83.9 分', count:'12 题', state:'未发布', time:'2026-12-15 17:51'},
+  {title:'售后 FAQ 回归', task:'run_20261215_120101_a1b2c3', owner:'伍佳懿', profile:'customer-faq-v5', score:'91.2 分', count:'40 题', state:'已发布', time:'2026-12-15 12:20'},
+  {title:'销售退货抽检', task:'run_20261214_180101_e4f5g6', owner:'伍佳懿', profile:'ontoqa-smoke-binary', score:'96.0 分', count:'10 题', state:'未发布', time:'2026-12-14 18:30'}
+];
+const squareReports = [
+  {title:'售后 FAQ 回归', task:'run_20261215_120101_a1b2c3', owner:'伍佳懿', profile:'customer-faq-v5', score:'91.2 分', count:'40 题', time:'2026-12-15 12:20'},
+  {title:'BOM 结构校验', task:'run_20261215_093011_b2c3d4', owner:'张三', profile:'bom-structure-v2', score:'88.7 分', count:'30 题', time:'2026-12-15 09:45'},
+  {title:'采购付款回归', task:'run_20261214_150201_k8m9n0', owner:'李四', profile:'ontoqa-smoke-binary', score:'100 分', count:'20 题', time:'2026-12-14 15:20'}
+];
+const auditRows = [
+  ['2026-12-16 09:34:47','伍佳懿','POST /api/reports/publish','200','发布报告 pub_863e954e2fe5'],
+  ['2026-12-16 09:34:27','伍佳懿','POST /api/reports/revoke','200','取消发布 pub_863e954e2fe5'],
+  ['2026-12-16 09:29:56','伍佳懿','POST /api/reports/publish','201','发布报告 pub_863e954e2fe5'],
+  ['2026-12-15 17:51:40','system','TASK run_...a39735','DONE','报告生成完成'],
+  ['2026-12-15 17:46:05','system','TASK RESUME','OK','保留答案重新判读'],
+  ['2026-12-15 17:37:42','system','TASK RERUN','OK','从头重跑任务'],
+  ['2026-12-15 16:21:57','system','POST /api/deploy','201','云效部署成功'],
+  ['2026-12-15 15:27:20','system','POST /api/deploy','409','端口占用，回滚'],
+  ['2026-12-15 14:22:05','system','BUILD image','FAILED','Docker Hub 超时'],
+  ['2026-12-15 11:02:10','admin','POST /api/users/create','201','新建用户 tester01']
+];
+let auditPage=1, auditSize=5;
+
+function reportItem(r, square){
+  const stateBadge = square
+    ? '<span class="badge green">已发布</span>'
+    : (r.state==='已发布' ? '<span class="badge green">已发布</span>' : '<span class="badge orange">未发布</span>');
+  const action = square
+    ? '<button class="btn primary">打开报告</button><button class="btn">下载</button>'
+    : (r.state==='已发布'
+      ? '<button class="btn primary">查看报告</button><button class="btn">下载</button><button class="btn danger">取消发布</button>'
+      : '<button class="btn primary">查看报告</button><button class="btn">下载</button><button class="btn">发布报告</button>');
+  return `<div class="report-item">
+    <div class="icon">▤</div>
+    <div><div class="title">${r.title} ${stateBadge} ${r.owner==='伍佳懿'?'<span class="badge blue">我的</span>':''}</div>
+      <div class="sub">${r.task} · ${r.profile} · ${r.score} · ${r.count} · ${r.owner} · ${r.time}</div></div>
+    <div class="actions">${action}</div>
+  </div>`;
+}
+document.getElementById('mineList').innerHTML=mineReports.map(r=>reportItem(r,false)).join('');
+document.getElementById('squareList').innerHTML=squareReports.map(r=>reportItem(r,true)).join('');
+
+function switchView(name){
+  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===name));
+  document.querySelectorAll('.view').forEach(v=>v.classList.remove('on'));
+  document.getElementById('view-'+name).classList.add('on');
+  document.getElementById('pageTitle').textContent={reports:'报告中心',tasks:'任务中心',audit:'权限与审计'}[name];
+}
+document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
+
+function switchTab(name){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===name));
+  document.getElementById('tab-mine').style.display=name==='mine'?'block':'none';
+  document.getElementById('tab-square').style.display=name==='square'?'block':'none';
+}
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>switchTab(t.dataset.tab));
+
+function confirmRerun(){
+  alert('Demo：重跑会清空当前采集/判读结果并从头执行。正式项目里会保留二次确认弹窗。');
+}
+function toggleMenu(btn){
+  const menu=btn.parentElement;
+  document.querySelectorAll('.menu.open').forEach(m=>{if(m!==menu)m.classList.remove('open')});
+  menu.classList.toggle('open');
+}
+document.addEventListener('click',e=>{if(!e.target.closest('.menu'))document.querySelectorAll('.menu.open').forEach(m=>m.classList.remove('open'))});
+
+function renderAudit(){
+  const total=auditRows.length;
+  const pages=Math.ceil(total/auditSize);
+  auditPage=Math.min(auditPage,pages);
+  const start=(auditPage-1)*auditSize;
+  const items=auditRows.slice(start,start+auditSize);
+  document.querySelector('#auditTable tbody').innerHTML=items.map(r=>`<tr>
+    <td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td>
+    <td><span class="badge ${r[3]==='200'||r[3]==='201'||r[3]==='OK'||r[3]==='DONE'?'green':'red'}">${r[3]}</span></td>
+    <td>${r[4]}</td></tr>`).join('');
+  let html=`<span class="muted">共 ${total} 条 · 第 ${auditPage}/${pages} 页</span>`;
+  html+=`<button ${auditPage<=1?'disabled':''} onclick="setAuditPage(${auditPage-1})">上一页</button>`;
+  for(let i=1;i<=pages;i++)html+=`<button class="${i===auditPage?'on':''}" onclick="setAuditPage(${i})">${i}</button>`;
+  html+=`<button ${auditPage>=pages?'disabled':''} onclick="setAuditPage(${auditPage+1})">下一页</button>`;
+  document.getElementById('auditPager').innerHTML=html;
+}
+function setAuditPage(p){auditPage=p;renderAudit()}
+renderAudit();
+</script>
+</body>
+</html>

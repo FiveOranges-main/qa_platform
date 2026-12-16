@@ -244,7 +244,13 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/api/audit", "/audit"):
                 if not (getattr(self, "actor", None) or {}).get("role") == "admin":
                     return self._json(403, {"error": "需要管理员权限"})
-                return self._json(200, audit_store.read(parse_qs(parts.query).get("limit", ["200"])[0]))
+                q = parse_qs(parts.query)
+                if any(k in q for k in ("page", "size", "keyword", "actor", "status")):
+                    return self._json(200, audit_store.read_page(
+                        q.get("page", ["1"])[0], q.get("size", ["50"])[0],
+                        q.get("keyword", [""])[0], q.get("actor", [""])[0],
+                        q.get("status", [""])[0]))
+                return self._json(200, audit_store.read(q.get("limit", ["200"])[0]))
             if path in ("/api/tasks", "/tasks"):
                 return self._json(200, engine.list_views(self._current_actor()))
             if path in ("/api/reports", "/reports-list"):

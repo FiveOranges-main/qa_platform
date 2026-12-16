@@ -1,10 +1,12 @@
 // 前端全局状态：所有视图共享的数据和交互状态。
 export const S = {
-  DATA: [], TASKS: {}, LAST_TASKS: [], REPORTS: [],
+  DATA: [], TASKS: {}, LAST_TASKS: [], REPORTS: [], REPORT_TAB: 'mine',
   PAGE: {
     recent: {page:1, size:6},
     tasks: {page:1, size:20},
-    reports: {page:1, size:10}
+    generated: {page:1, size:10},
+    reports: {page:1, size:10},
+    audit: {page:1, size:50}
   },
   TASK_FILTER: 'all', SELECTED_TASKS: new Set(),
   CREATING: false, CREATE_REQUEST_ID: '', CURRENT_TASK_ID: '',

@@ -18,6 +18,18 @@ def test_audit_method_and_path_order():
     assert any(r["method"] == "POST" and r["path"] == "/api/tasks" for r in rows)
 
 
+def test_audit_read_page_defaults_to_50(tmp_path, monkeypatch):
+    monkeypatch.setattr(audit_store, "_FILE", tmp_path / "audit.jsonl")
+    for i in range(55):
+        audit_store.append("GET", "/api/tasks", {"username": "alice", "role": "admin"}, 200, {}, {})
+    page = audit_store.read_page(1, 50)
+    assert page["total"] == 55
+    assert page["pages"] == 2
+    assert len(page["items"]) == 50
+    assert page["page"] == 1
+    assert audit_store.read_page(2, 50)["page"] == 2
+
+
 def test_audit_get_path_selection():
     handler = server.Handler.__new__(server.Handler)
     assert handler._audit_get_path("/api/tasks/t1/cases")

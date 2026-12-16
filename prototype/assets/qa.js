@@ -1,8 +1,8 @@
 import { S } from './lib/state.js';
 import { go as coreGo, openTokenModal, closeTokenModal, saveApiToken, esc } from './lib/core.js';
-import { renderRows, tog, togAnswer, renderTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview, toggleManualReview, publishCurrentReport, revokePublishedReport } from './views/detail.js';
+import { renderRows, tog, togAnswer, renderTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview, toggleManualReview } from './views/detail.js';
 import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, rerunTask, cancelTask, saveTaskCurl, saveTaskSettings, openCurlParse, closeCurlParse, openReview, closeReview, submitReview, clearSelection, toggleSelectAll, toggleTaskSelection, setTaskFilter, batchAction } from './views/tasks.js';
-import { renderReports } from './views/reports.js';
+import { renderReports, setReportTab, publishTaskReport, revokePublishedReport } from './views/reports.js';
 import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js';
 import { setWizardStep, setMode, uploadCasesFile, createTask } from './views/wizard.js';
 import { renderAuth, renderSystem, refreshSystem, loginUser, logoutUser, createUser, setUserRole, resetUserPassword, deleteUser } from './views/system.js';
@@ -13,8 +13,11 @@ function applyPagerPrefs(){
   const p=loadPagerPrefs();
   if([10,20,50].includes(Number(p.tasks)))S.PAGE.tasks.size=Number(p.tasks);
   if([5,10,20].includes(Number(p.reports)))S.PAGE.reports.size=Number(p.reports);
+  if([10,20,50].includes(Number(p.audit)))S.PAGE.audit.size=Number(p.audit);
   S.PAGE.tasks.page=1;
+  S.PAGE.generated.page=1;
   S.PAGE.reports.page=1;
+  S.PAGE.audit.page=1;
 }
 applyPagerPrefs();
 
@@ -24,7 +27,7 @@ async function refreshLive(){
   try{
     const tasks=await api('/tasks');
     renderRecent(tasks);renderTaskCenter(tasks);
-    try{S.REPORTS=await api('/api/reports');renderReports(S.REPORTS)}catch(e){}
+    try{S.REPORTS=await api('/api/reports');renderReports()}catch(e){}
     const drawerOpen=document.getElementById('taskDrawer')?.classList.contains('on');
     if(!drawerOpen&&S.CURRENT_TASK_ID&&tasks.some(t=>t.task_id===S.CURRENT_TASK_ID)){
       const d=await api('/api/tasks/'+encodeURIComponent(S.CURRENT_TASK_ID));
@@ -46,7 +49,8 @@ function setPagerPage(view,page){
   if(view==='tasks')S.SELECTED_TASKS.clear();
   if(view==='recent')renderRecent(S.LAST_TASKS);
   else if(view==='tasks')renderTaskCenter(S.LAST_TASKS);
-  else if(view==='reports')renderReports(S.LAST_TASKS);
+  else if(view==='generated'||view==='reports')renderReports();
+  else if(view==='audit')refreshSystem();
 }
 function setPagerSize(view,size){
   const st=S.PAGE[view];if(!st)return;
@@ -55,8 +59,9 @@ function setPagerSize(view,size){
   if(view==='tasks')S.SELECTED_TASKS.clear();
   if(view==='recent')renderRecent(S.LAST_TASKS);
   else if(view==='tasks')renderTaskCenter(S.LAST_TASKS);
-  else if(view==='reports')renderReports(S.LAST_TASKS);
-  savePagerPrefs({tasks:S.PAGE.tasks.size,reports:S.PAGE.reports.size});
+  else if(view==='generated'||view==='reports')renderReports();
+  else if(view==='audit')refreshSystem();
+  savePagerPrefs({tasks:S.PAGE.tasks.size,reports:S.PAGE.reports.size,audit:S.PAGE.audit.size});
 }
 async function boot(){
   try{
@@ -74,7 +79,7 @@ async function boot(){
     const model=b.model||{};
     const hint=document.getElementById('modelHint');
     if(hint)hint.textContent=model.configured?('模型 '+model.name+' 已就绪'):'模型未配置：自动判读会在采集后失败';
-    renderRecent(S.LAST_TASKS);renderTaskCenter(S.LAST_TASKS);renderReports(S.REPORTS);
+    renderRecent(S.LAST_TASKS);renderTaskCenter(S.LAST_TASKS);renderReports();
     renderProfileCards(b.profiles||[]);
     if((b.sample_view_data||[]).length)renderRows(b.sample_view_data);
     if(S.LAST_TASKS.length){
@@ -104,13 +109,13 @@ routeFromHash();
 Object.assign(window,{
   boot,go,setPagerPage,setPagerSize,openTokenModal,closeTokenModal,saveApiToken,
   renderRows,tog,togAnswer,
-  renderRecent,renderTaskCenter,renderTaskCenterFiltered,renderReports,renderProfileCards,renderSystem,refreshSystem,
+  renderRecent,renderTaskCenter,renderTaskCenterFiltered,renderReports,setReportTab,publishTaskReport,revokePublishedReport,renderProfileCards,renderSystem,refreshSystem,
   taskActions,confirmTask,resumeTask,rerunTask,cancelTask,
   saveTaskCurl,saveTaskSettings,openCurlParse,closeCurlParse,
   openReview,closeReview,submitReview,
   clearSelection,toggleSelectAll,toggleTaskSelection,setTaskFilter,batchAction,
   renderTaskDetail,openTaskDetail,closeTaskDetail,
-  renderManualReview,saveManualReview,toggleManualReview,publishCurrentReport,revokePublishedReport,
+  renderManualReview,saveManualReview,toggleManualReview,
   setWizardStep,setMode,uploadCasesFile,createTask,
   openNewProf,openProf,editProf,closeProf,deleteProf,syncProfMode,saveProf,esc,
   loginUser,logoutUser,createUser,setUserRole,resetUserPassword,deleteUser

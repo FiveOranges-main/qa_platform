@@ -3,28 +3,37 @@ import { esc, val, numVal, checked, api, stateBadge, stateLabel, setBusy, toast,
 import { paginate, renderPager } from '../lib/pager.js';
 
 function taskActions(t){
+  const id=esc(t.task_id);
+  const archived=Boolean(t.archived_at),deleted=Boolean(t.deleted_at);
+  const running=!deleted&&!archived&&taskStatusGroup(t.state)==='running';
+  const canArchive=!deleted&&!archived&&!running;
+  const archiveTitle=deleted?'回收站任务不可归档':(archived?'任务已归档，请到“已归档”筛选中取消归档':(running?'运行中任务不可归档':'从默认列表移入已归档'));
+  const archiveBtn=`<button class="btn ghost" ${canArchive?'':'disabled'} title="${archiveTitle}" onclick="event.stopPropagation();batchAction('archive',['${id}'])">归档</button>`;
+  return `<button class="btn" onclick="event.stopPropagation();openTaskDetail('${id}')">查看详细</button>${archiveBtn}`
+       + `<button class="btn ghost" ${deleted?'disabled title="回收站任务请用批量工具栏恢复或彻底删除"':''} onclick="event.stopPropagation();batchAction('delete',['${id}'])">删除</button>`;
+}
+function taskDrawerActions(t){
   const id=esc(t.task_id),btns=[];
-  const detail=`<button class="btn ghost" onclick="event.stopPropagation();openTaskDetail('${id}')">详情</button>`;
+  const detail=`<button class="btn ghost" onclick="openTaskDetail('${id}')">详情</button>`;
   if(t.state==='WAIT_CONFIRM'){
-    btns.push(`<button class="btn ghost" onclick="event.stopPropagation();openReview('${id}')">审核</button>`);
-    btns.push(`<button class="btn" onclick="event.stopPropagation();confirmTask('${id}',this)">确认</button>`);
+    btns.push(`<button class="btn ghost" onclick="openReview('${id}')">审核</button>`);
+    btns.push(`<button class="btn" onclick="confirmTask('${id}',this)">确认</button>`);
   }else if(t.state==='WAIT_REVIEW'){
-    btns.push(detail);
-    btns.push(`<button class="btn" onclick="event.stopPropagation();openTaskDetail('${id}')">人工判读</button>`);
+    btns.push(`<button class="btn" onclick="openTaskDetail('${id}')">人工判读</button>`);
   }else if(t.state==='DONE'){
-    btns.push(`<a class="btn" href="${reportUrl(t.task_id)}" target="_blank" onclick="event.stopPropagation()">查看报告</a>`);
-    btns.push(`<a class="btn ghost" href="${reportUrl(t.task_id,true)}" download onclick="event.stopPropagation()">下载</a>`);
-    btns.push(`<button class="btn ghost" onclick="event.stopPropagation();rerunTask('${id}',this)">重跑</button>`);
+    btns.push(`<a class="btn" href="${reportUrl(t.task_id)}" target="_blank">查看报告</a>`);
+    btns.push(`<a class="btn ghost" href="${reportUrl(t.task_id,true)}" download>下载</a>`);
+    btns.push(`<button class="btn ghost" onclick="rerunTask('${id}',this)">重跑</button>`);
   }else if(['PAUSED','FAILED'].includes(t.state)){
     btns.push(detail);
-    btns.push(`<button class="btn" onclick="event.stopPropagation();resumeTask('${id}',this)">继续运行</button>`);
-    btns.push(`<button class="btn ghost" onclick="event.stopPropagation();rerunTask('${id}',this)">重跑</button>`);
+    btns.push(`<button class="btn" onclick="resumeTask('${id}',this)">继续运行</button>`);
+    btns.push(`<button class="btn ghost" onclick="rerunTask('${id}',this)">重跑</button>`);
   }else if(t.state==='CANCELLED'){
-    btns.push(`<button class="btn" onclick="event.stopPropagation();rerunTask('${id}',this)">重跑</button>`);
+    btns.push(`<button class="btn" onclick="rerunTask('${id}',this)">重跑</button>`);
   }else{
     btns.push(detail);
-    btns.push(`<button class="btn ghost" onclick="event.stopPropagation();cancelTask('${id}',this)">暂停</button>`);
-    btns.push(`<button class="btn ghost" onclick="event.stopPropagation();rerunTask('${id}',this)">重跑</button>`);
+    btns.push(`<button class="btn ghost" onclick="cancelTask('${id}',this)">暂停</button>`);
+    btns.push(`<button class="btn ghost" onclick="rerunTask('${id}',this)">重跑</button>`);
   }
   return btns.join('');
 }
@@ -336,14 +345,14 @@ function renderTaskCenter(tasks){
     <td class="nowrap">${stateBadge(t.state)}${t.deleted_at?' <span class="badge b-fail">已删除</span>':''}${t.archived_at?' <span class="badge b-info">已归档</span>':''}</td>
     <td>${taskProgressHtml(t)}</td>
     <td class="nowrap">${taskResultHtml(t)}</td>
-    <td><div class="action-cell" onclick="event.stopPropagation()">${taskActions(t)}${taskDeleteAction(t)}</div></td></tr>`).join('')||'<tr><td colspan="6" class="muted">没有符合条件的任务</td></tr>';
+    <td><div class="action-cell" onclick="event.stopPropagation()">${taskActions(t)}</div></td></tr>`).join('')||'<tr><td colspan="6" class="muted">没有符合条件的任务</td></tr>';
   if(cards)cards.innerHTML=list.map(t=>`<div class="card" onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer;margin-bottom:10px">
     <div class="head" style="margin-bottom:8px"><div><div class="task-title">${esc(t.title||t.task_id)}</div>${taskMetaHtml(t)}</div><div class="sp"></div>${stateBadge(t.state)}</div>
     ${taskProgressHtml(t)}<div style="margin-top:8px">${taskResultHtml(t)}</div>
-    <div class="action-cell" style="justify-content:flex-start;margin-top:10px" onclick="event.stopPropagation()">${taskActions(t)}${taskDeleteAction(t)}</div></div>`).join('')||'<div class="muted">没有符合条件的任务</div>';
+    <div class="action-cell" style="justify-content:flex-start;margin-top:10px" onclick="event.stopPropagation()">${taskActions(t)}</div></div>`).join('')||'<div class="muted">没有符合条件的任务</div>';
   const validIds=new Set(S.LAST_TASKS.map(t=>t.task_id));
   [...S.SELECTED_TASKS].forEach(id=>{if(!validIds.has(id))S.SELECTED_TASKS.delete(id)});
   updateBatchBar();
 }
 
-export {batchAction, cancelTask, clearSelection, closeCurlParse, closeReview, confirmTask, currentTaskPageItems, filteredTaskList, openCurlParse, openReview, renderAttention, renderRecent, renderTaskCenter, rerunTask, resumeTask, saveTaskCurl, saveTaskSettings, setTaskFilter, submitReview, taskActions, taskDeleteAction, taskMetaHtml, taskProgressHtml, taskResultHtml, toggleSelectAll, toggleTaskSelection, updateBatchBar};
+export {batchAction, cancelTask, clearSelection, closeCurlParse, closeReview, confirmTask, currentTaskPageItems, filteredTaskList, openCurlParse, openReview, renderAttention, renderRecent, renderTaskCenter, rerunTask, resumeTask, saveTaskCurl, saveTaskSettings, setTaskFilter, submitReview, taskActions, taskDeleteAction, taskDrawerActions, taskMetaHtml, taskProgressHtml, taskResultHtml, toggleSelectAll, toggleTaskSelection, updateBatchBar};
