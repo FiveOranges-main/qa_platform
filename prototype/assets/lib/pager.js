@@ -48,8 +48,9 @@ export function renderPager(containerId,info,options){
        ${pageNumbers(info.page,info.totalPages).map(n=>n==='…'?'<span class="pager-gap">…</span>':`<button type="button" class="${n===info.page?'on':''}" onclick="${go}${n})">${n}</button>`).join('')}
        <button type="button" ${info.page>=info.totalPages?'disabled':''} onclick="${go}${info.page+1})">下一页</button>
        <button type="button" ${info.page>=info.totalPages?'disabled':''} onclick="${go}${info.totalPages})">末页</button>`;
+  const sizeAction=opt.sizeAction||`setPagerSize('${view}',this.value)`;
   const sizeHtml=sizes&&view?`<label class="pager-size">每页
-    <select onchange="setPagerSize('${view}',this.value)">
+    <select onchange="${sizeAction}">
       ${sizes.map(s=>`<option value="${s}" ${s===info.size?'selected':''}>${s}</option>`).join('')}
     </select></label>`:'';
   el.innerHTML=`<div class="pager-info">共 ${info.total} 条 · 第 ${info.page} / ${info.totalPages} 页</div>

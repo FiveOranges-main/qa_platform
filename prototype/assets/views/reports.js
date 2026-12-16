@@ -1,6 +1,6 @@
-import { S } from '../lib/state.js?v=8a53f46c';
-import { esc, api, toast, reportUrl } from '../lib/core.js?v=8a53f46c';
-import { paginate, renderPager } from '../lib/pager.js?v=8a53f46c';
+import { S } from '../lib/state.js?v=333eb3a1';
+import { esc, api, toast, reportUrl } from '../lib/core.js?v=333eb3a1';
+import { paginate, renderPager } from '../lib/pager.js?v=333eb3a1';
 
 function currentUsername(){
   return String((S.AUTH||{}).user?.username||'local');
@@ -19,6 +19,9 @@ function passRate(t){
 }
 function reportItem(title,sub,badges,actions){
   return `<div class="rpt"><div class="ic">▤</div><div class="info"><b>${esc(title)}</b><div>${sub}${badges}</div></div><div class="acts">${actions}</div></div>`;
+}
+function blankRows(count){
+  return Array.from({length:Math.max(0,Number(count)||0)},()=>'<div class="rpt blank-row"></div>').join('');
 }
 function mineReports(){
   const pubs=(S.REPORTS||[]).filter(x=>!x.revoked_at);
@@ -55,6 +58,7 @@ function renderReports(){
              :`<button class="btn" onclick="publishTaskReport('${esc(t.task_id)}')">发布报告</button>`);
       return reportItem(t.title||t.task_id,sub,badges,actions);
     }).join('')||'<div class="muted">暂无生成的报告。先运行并完成一个任务。</div>';
+    html+=blankRows(S.PAGE.generated.size-page.items.length);
     renderPager('reportPager',page,{view:'generated',sizes:[5,10,20]});
   }else{
     const list=squareReports();
@@ -65,6 +69,7 @@ function renderReports(){
         +`<a class="btn ghost" href="${publishedLink(t,true)}" download>下载</a>`;
       return reportItem(t.title||t.task_id,sub,' <span class="badge b-info">报告广场</span>',actions);
     }).join('')||'<div class="muted">报告广场暂无已发布报告。</div>';
+    html+=blankRows(S.PAGE.reports.size-page.items.length);
     renderPager('reportPager',page,{view:'reports',sizes:[5,10,20]});
   }
   el.innerHTML=html;

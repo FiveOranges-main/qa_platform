@@ -6,35 +6,21 @@ import base64
 import json
 import mimetypes
 import os
-import secrets
 import subprocess
 import sys
-import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import audit_store
 import credential_store
+import session_store
 import user_store
 from curl_credentials import extract_credentials, parse_curl_command, split_blocks
 from platform_config import load_config, project_root, run_dir
 from xlsx_cases import parse_xlsx_cases
 import platform_engine as engine
 import platform_store as store
-
-_SESSIONS = {}
-_SESSION_TTL = 12 * 3600
-_SESSION_LOCK = threading.RLock()
-
-
-def _clean_expired_sessions():
-    now = time.time()
-    with _SESSION_LOCK:
-        for token in [k for k, v in _SESSIONS.items() if v["expires"] <= now]:
-            _SESSIONS.pop(token, None)
-
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "QAPlatform/1.0"
@@ -64,16 +50,14 @@ class Handler(BaseHTTPRequestHandler):
     def _session_user(self, token):
         if not token:
             return None
-        _clean_expired_sessions()
-        with _SESSION_LOCK:
-            item = _SESSIONS.get(token)
-            if not item or item["expires"] <= time.time():
-                return None
-            fresh = user_store.get_user(item["username"])
-            if not fresh:
-                return None
-            return {"username": item["username"], "role": fresh.get("role", "viewer"),
-                    "source": "session", "token": token}
+        item = session_store.get(token)
+        if not item:
+            return None
+        fresh = user_store.get_user(item["username"])
+        if not fresh:
+            return None
+        return {"username": item["username"], "role": fresh.get("role", "viewer"),
+                "source": "session", "token": token}
 
     def _actor(self, query=""):
         token = self._provided_token(query)
@@ -349,17 +333,12 @@ class Handler(BaseHTTPRequestHandler):
                 user = user_store.verify_user(username, body.get("password", ""))
                 if not user:
                     return self._json(401, {"error": "用户名或密码错误"})
-                _clean_expired_sessions()
-                token = secrets.token_urlsafe(32)
-                with _SESSION_LOCK:
-                    _SESSIONS[token] = {"username": username, "role": user["role"],
-                                        "expires": time.time() + _SESSION_TTL}
+                token = session_store.issue(username, user["role"])
                 self.actor = {"username": username, "role": user["role"], "source": "session"}
                 return self._json(200, {"token": token, "user": user})
             if path in ("/api/logout", "/logout"):
                 token = self._provided_token(parts.query)
-                with _SESSION_LOCK:
-                    _SESSIONS.pop(token, None)
+                session_store.delete(token)
                 return self._json(200, {"logged_out": True})
             if path in ("/api/users/create", "/users/create"):
                 if (getattr(self, "actor", None) or {}).get("role") != "admin":

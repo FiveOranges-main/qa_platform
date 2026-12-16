@@ -97,6 +97,9 @@ textarea{resize:vertical;min-height:76px;font-family:ui-monospace,Consolas,monos
 .rpt .info{min-width:0;overflow:hidden}
 .rpt .info b,.rpt .info div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rpt:last-child{border-bottom:0}
+.rpt.blank-row{background:transparent;border-bottom:1px solid var(--line2)}
+.task-table tr.blank-row td{height:72px;padding:0;background:transparent}
+.task-cards .blank-card{height:148px;background:rgba(255,255,255,.45);border-style:dashed}
 .rpt .ic{width:36px;height:36px;border-radius:8px;display:grid;place-items:center;font-size:15px;background:var(--blue-bg);color:var(--blue)}
 .rpt .info{flex:1}.rpt .info b{font-size:13px}.rpt .info div{font-size:11.5px;color:var(--muted)}
 .rpt .acts{display:flex;gap:8px;align-items:center;white-space:nowrap}

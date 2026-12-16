@@ -7,6 +7,8 @@ config/adapters/*.json
 data/
 runs/.credentials.json
 runs/audit.jsonl
+runs/sessions.json
+runs/sessions.json.tmp
 __pycache__/
 *.py[cod]
 runs/*.sqlite3

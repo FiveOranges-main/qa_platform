@@ -1,6 +1,6 @@
-import { S } from '../lib/state.js?v=8a53f46c';
-import { esc, val, numVal, checked, api, stateBadge, stateLabel, setBusy, toast, statusBanner, taskStatusGroup, reportUrl, defaultDims } from '../lib/core.js?v=8a53f46c';
-import { paginate, renderPager } from '../lib/pager.js?v=8a53f46c';
+import { S } from '../lib/state.js?v=333eb3a1';
+import { esc, val, numVal, checked, api, stateBadge, stateLabel, setBusy, toast, statusBanner, taskStatusGroup, reportUrl, defaultDims } from '../lib/core.js?v=333eb3a1';
+import { paginate, renderPager } from '../lib/pager.js?v=333eb3a1';
 
 function taskActions(t){
   const id=esc(t.task_id);
@@ -40,6 +40,14 @@ function taskDrawerActions(t){
 function sortByCreated(list){
   return [...(list||[])].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
 }
+function blankTableRows(count,colspan){
+  const n=Math.max(0,Number(count)||0);
+  return Array.from({length:n},()=>`<tr class="blank-row"><td colspan="${colspan}"></td></tr>`).join('');
+}
+function blankCards(count){
+  const n=Math.max(0,Number(count)||0);
+  return Array.from({length:n},()=>'<div class="card task-list-card blank-card"></div>').join('');
+}
 function renderRecent(tasks){
   const el=document.getElementById('recentRows');if(!el)return;
   S.TASKS=Object.fromEntries(tasks.map(t=>[t.task_id,t]));
@@ -58,11 +66,13 @@ function renderRecent(tasks){
     <td>${taskProgressHtml(t)}</td>
     <td class="nowrap">${taskResultHtml(t)}</td>
     <td><div class="action-cell" onclick="event.stopPropagation()">${taskActions(t)}</div></td></tr>`).join('')||`<tr><td colspan="5">${empty}</td></tr>`;
+  el.innerHTML+=blankTableRows(S.PAGE.recent.size-list.length,5);
   const cards=document.getElementById('dashCards');
   if(cards)cards.innerHTML=list.map(t=>`<div class="card task-list-card">
     <div class="task-title">${esc(t.title||t.task_id)}</div>${taskMetaHtml(t)}
     <div style="margin-top:8px">${stateBadge(t.state)}</div>${taskProgressHtml(t)}
-    <div class="action-cell" style="justify-content:flex-start;margin-top:8px" onclick="event.stopPropagation()">${taskActions(t)}</div></div>`).join('')||empty;
+    <div class="action-cell" style="justify-content:flex-start;margin-top:8px" onclick="event.stopPropagation()">${taskActions(t)}</div></div>`).join('')||'';
+  if(cards)cards.innerHTML+=blankCards(S.PAGE.recent.size-list.length);
   const cutoff=Date.now()-7*86400000;
   const recentDone=visible.filter(t=>t.state==='DONE'&&Number(t.judged||0)>0&&new Date(String(t.created_at||'').replace(' ','T')).getTime()>=cutoff);
   const totalJudged=recentDone.reduce((n,t)=>n+Number(t.judged||0),0);
@@ -346,10 +356,12 @@ function renderTaskCenter(tasks){
     <td>${taskProgressHtml(t)}</td>
     <td class="nowrap">${taskResultHtml(t)}</td>
     <td><div class="action-cell" onclick="event.stopPropagation()">${taskActions(t)}</div></td></tr>`).join('')||'<tr><td colspan="6" class="muted">没有符合条件的任务</td></tr>';
+  if(rows)rows.innerHTML+=blankTableRows(S.PAGE.tasks.size-list.length,6);
   if(cards)cards.innerHTML=list.map(t=>`<div class="card task-list-card">
     <div class="head" style="margin-bottom:8px"><div><div class="task-title">${esc(t.title||t.task_id)}</div>${taskMetaHtml(t)}</div><div class="sp"></div>${stateBadge(t.state)}</div>
     ${taskProgressHtml(t)}<div style="margin-top:8px">${taskResultHtml(t)}</div>
-    <div class="action-cell" style="justify-content:flex-start;margin-top:10px" onclick="event.stopPropagation()">${taskActions(t)}</div></div>`).join('')||'<div class="muted">没有符合条件的任务</div>';
+    <div class="action-cell" style="justify-content:flex-start;margin-top:10px" onclick="event.stopPropagation()">${taskActions(t)}</div></div>`).join('')||'';
+  if(cards)cards.innerHTML+=blankCards(S.PAGE.tasks.size-list.length);
   const validIds=new Set(S.LAST_TASKS.map(t=>t.task_id));
   [...S.SELECTED_TASKS].forEach(id=>{if(!validIds.has(id))S.SELECTED_TASKS.delete(id)});
   updateBatchBar();

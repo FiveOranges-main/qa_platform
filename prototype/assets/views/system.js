@@ -1,6 +1,6 @@
-import { S } from '../lib/state.js?v=8a53f46c';
-import { api, esc, setBusy, toast, isAdmin, getSessionToken } from '../lib/core.js?v=8a53f46c';
-import { renderPager } from '../lib/pager.js?v=8a53f46c';
+import { S } from '../lib/state.js?v=333eb3a1';
+import { api, esc, setBusy, toast, isAdmin, getSessionToken } from '../lib/core.js?v=333eb3a1';
+import { renderPager } from '../lib/pager.js?v=333eb3a1';
 
 const ROLE_LABELS = {admin: '管理员', tester: '测试员', viewer: '只读用户'};
 
@@ -91,7 +91,7 @@ function renderSystem(){
   const auditInfo=Array.isArray(auditData)
     ?{page:1,totalPages:1,total:auditData.length}
     :{page:Number(auditData.page||1),totalPages:Number(auditData.pages||1),total:Number(auditData.total||0)};
-  renderPager('auditPager',auditInfo,{view:'audit',sizes:[10,20,50]});
+  renderPager('auditPager',auditInfo,{view:'audit',sizes:[10,20,50],sizeAction:'setAuditPageSize(this.value)'});
 }
 
 async function refreshSystem(){

@@ -95,6 +95,10 @@ def test_task_buttons_are_fixed_three():
     assert "height:72px" in css
     assert "height:148px" in css
     assert "height:78px" in css
+    assert "blankTableRows" in tasks
+    assert "S.PAGE.recent.size-list.length" in tasks
+    assert "S.PAGE.tasks.size-list.length" in tasks
+    assert "blankRows" in _read(ASSETS / "views" / "reports.js")
 
 
 def test_report_center_has_mine_and_square():
@@ -108,9 +112,12 @@ def test_report_center_has_mine_and_square():
 def test_audit_default_page_size_is_50():
     state = _read(ASSETS / "lib" / "state.js")
     system = _read(ASSETS / "views" / "system.js")
+    qa = _read(ASSETS / "qa.js")
     assert "audit: {page:1, size:50}" in state
     assert "api/audit?page=" in system
     assert "size='+S.PAGE.audit.size" in system
+    assert "setAuditPageSize" in qa
+    assert "sizeAction:'setAuditPageSize(this.value)'" in system
 
 
 def test_module_imports_resolve():
