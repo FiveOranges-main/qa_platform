@@ -34,8 +34,8 @@ def test_index_is_module_shell_without_seed_or_inline_code():
     assert 'id="seed"' not in html
     assert '<style>' not in html
     assert '<script>' not in html
-    assert '<script type="module" src="/prototype/assets/qa.js"></script>' in html
-    assert '<link rel="stylesheet" href="/prototype/assets/qa.css">' in html
+    assert re.search(r'<script type="module" src="/prototype/assets/qa\.js\?v=[^"]+"></script>', html)
+    assert re.search(r'<link rel="stylesheet" href="/prototype/assets/qa\.css\?v=[^"]+">', html)
     assert 'id="v-system"' in html
     assert 'id="loginUser"' in html
     assert 'id="apiToken"' not in html
@@ -111,7 +111,7 @@ def test_module_imports_resolve():
     for name in MODULES:
         path = ASSETS / name
         for rel in re.findall(r"from\s+['\"](\.[^'\"]+)['\"]", _read(path)):
-            target = (path.parent / rel).resolve()
+            target = (path.parent / rel.split('?', 1)[0]).resolve()
             assert target.exists(), "%s -> %s" % (name, rel)
 
 
