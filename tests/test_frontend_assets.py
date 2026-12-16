@@ -89,6 +89,12 @@ def test_task_buttons_are_fixed_three():
     assert "taskDrawerActions" in detail
     assert "publishCurrentReport" not in detail
     assert "revokePublishedReport" not in detail
+    assert '<tr onclick="openTaskDetail' not in tasks
+    assert '<div class="card" onclick="openTaskDetail' not in tasks
+    css = _read(ASSETS / "qa.css")
+    assert "height:72px" in css
+    assert "height:148px" in css
+    assert "height:78px" in css
 
 
 def test_report_center_has_mine_and_square():

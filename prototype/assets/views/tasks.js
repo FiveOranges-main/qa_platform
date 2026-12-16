@@ -52,14 +52,14 @@ function renderRecent(tasks){
     else pagerEl.innerHTML='';
   }
   const empty='<div class="muted">暂无任务。<button class="btn" style="margin-left:8px" onclick="go(\'new\')">创建第一个任务</button></div>';
-  el.innerHTML=list.map(t=>`<tr onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer">
+  el.innerHTML=list.map(t=>`<tr>
     <td><div class="task-title">${esc(t.title)}</div>${taskMetaHtml(t)}</td>
     <td class="nowrap">${stateBadge(t.state)}</td>
     <td>${taskProgressHtml(t)}</td>
     <td class="nowrap">${taskResultHtml(t)}</td>
     <td><div class="action-cell" onclick="event.stopPropagation()">${taskActions(t)}</div></td></tr>`).join('')||`<tr><td colspan="5">${empty}</td></tr>`;
   const cards=document.getElementById('dashCards');
-  if(cards)cards.innerHTML=list.map(t=>`<div class="card" onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer;margin-bottom:10px">
+  if(cards)cards.innerHTML=list.map(t=>`<div class="card task-list-card">
     <div class="task-title">${esc(t.title||t.task_id)}</div>${taskMetaHtml(t)}
     <div style="margin-top:8px">${stateBadge(t.state)}</div>${taskProgressHtml(t)}
     <div class="action-cell" style="justify-content:flex-start;margin-top:8px" onclick="event.stopPropagation()">${taskActions(t)}</div></div>`).join('')||empty;
@@ -339,14 +339,14 @@ function renderTaskCenter(tasks){
   const taskPage=paginate(sortByCreated(filteredTaskList()),S.PAGE.tasks);
   const list=taskPage.items;
   renderPager('taskPager',taskPage,{view:'tasks',sizes:[10,20,50]});
-  if(rows)rows.innerHTML=list.map(t=>`<tr class=" ${taskStatusGroup(t.state)==='attention'&&!t.archived_at&&!t.deleted_at?'task-row-attention':''}" onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer">
-    <td class="task-check" onclick="event.stopPropagation()"><input type="checkbox" ${S.SELECTED_TASKS.has(t.task_id)?'checked':''} onchange="toggleTaskSelection('${esc(t.task_id)}',this.checked)"></td>
+  if(rows)rows.innerHTML=list.map(t=>`<tr class=" ${taskStatusGroup(t.state)==='attention'&&!t.archived_at&&!t.deleted_at?'task-row-attention':''}">
+    <td class="task-check"><input type="checkbox" ${S.SELECTED_TASKS.has(t.task_id)?'checked':''} onchange="toggleTaskSelection('${esc(t.task_id)}',this.checked)"></td>
     <td><div class="task-title">${esc(t.title||t.task_id)}</div>${taskMetaHtml(t)}</td>
     <td class="nowrap">${stateBadge(t.state)}${t.deleted_at?' <span class="badge b-fail">已删除</span>':''}${t.archived_at?' <span class="badge b-info">已归档</span>':''}</td>
     <td>${taskProgressHtml(t)}</td>
     <td class="nowrap">${taskResultHtml(t)}</td>
     <td><div class="action-cell" onclick="event.stopPropagation()">${taskActions(t)}</div></td></tr>`).join('')||'<tr><td colspan="6" class="muted">没有符合条件的任务</td></tr>';
-  if(cards)cards.innerHTML=list.map(t=>`<div class="card" onclick="openTaskDetail('${esc(t.task_id)}')" style="cursor:pointer;margin-bottom:10px">
+  if(cards)cards.innerHTML=list.map(t=>`<div class="card task-list-card">
     <div class="head" style="margin-bottom:8px"><div><div class="task-title">${esc(t.title||t.task_id)}</div>${taskMetaHtml(t)}</div><div class="sp"></div>${stateBadge(t.state)}</div>
     ${taskProgressHtml(t)}<div style="margin-top:8px">${taskResultHtml(t)}</div>
     <div class="action-cell" style="justify-content:flex-start;margin-top:10px" onclick="event.stopPropagation()">${taskActions(t)}</div></div>`).join('')||'<div class="muted">没有符合条件的任务</div>';
