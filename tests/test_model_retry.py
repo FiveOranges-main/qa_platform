@@ -11,21 +11,64 @@ import platform_config as cfgmod
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_verified_anchor_criteria_are_correct():
-    data = json.loads((ROOT / "config" / "anchors.json").read_text(encoding="utf-8"))
-    cases = {c.get("qid"): c for c in data.get("cases", [])}
-    sr04 = cases.get("SM-SR-04", {})
-    assert "99.8%" in sr04.get("expected", "")
-    assert "6 行" in sr04.get("expected", "")
-    assert "GUID" in sr04.get("negative_criteria", "")
-    assert "内码口径；主值 99%" not in sr04.get("negative_criteria", "")
-    api01 = cases.get("SM-API-01", {})
-    assert "32 条" in api01.get("expected", "")
-    bom01 = cases.get("SM-BOM-01", {})
-    assert "FIsDefault=0" in bom01.get("expected", "")
-    for qid in ("SM-SR-01", "SM-ORD-01", "SM-ORD-04", "SM-PUR-02"):
-        assert "；" in cases[qid].get("negative_criteria", "")
-        assert "错" in cases[qid].get("negative_criteria", "") or "不是" in cases[qid].get("negative_criteria", "")
+def test_anchor_asserts_cover_score_and_binary_modes():
+    for filename in ("anchors.json", "anchors.full.json"):
+        data = json.loads((ROOT / "config" / filename).read_text(encoding="utf-8"))
+        for case in data.get("cases", []):
+            spec = case.get("assert") or {}
+            assert spec.get("verdict") in ("通过", "不通过"), case.get("qid")
+            if spec.get("verdict") == "通过":
+                assert spec.get("total_min") == 85, case.get("qid")
+                assert spec.get("total_max") == 100, case.get("qid")
+            else:
+                assert spec.get("total_min") == 0, case.get("qid")
+                assert spec.get("total_max") == 84, case.get("qid")
+
+
+def test_anchor_expected_and_answer_are_not_stale():
+    for filename in ("anchors.json", "anchors.full.json"):
+        data = json.loads((ROOT / "config" / filename).read_text(encoding="utf-8"))
+        cases = {c.get("qid"): c for c in data.get("cases", [])}
+        sr04 = cases.get("SM-SR-04", {})
+        assert "GUID" in sr04.get("negative_criteria", "")
+        assert "99.8%" not in sr04.get("expected", "")
+        assert "6 行" not in sr04.get("expected", "")
+        api01 = cases.get("SM-API-01", {})
+        assert "32 条" in api01.get("expected", "")
+        assert "47 行" not in api01.get("answer", "")
+        bom01 = cases.get("SM-BOM-01", {})
+        assert "FIsDefault=0" in bom01.get("expected", "")
+        if "SM-API-03" in cases:
+            assert "旧锚题按 3 台" not in cases["SM-API-03"].get("answer", "")
+        if "SM-BOM-03" in cases:
+            assert "33 条子项行" not in cases["SM-BOM-03"].get("answer", "")
+
+
+def test_anchor_negative_criteria_do_not_hold_positive_keys():
+    stale_positive = (
+        "两个基本BOM", "明确查无", "退货通知单最多", "已退 1；可退 0",
+        "40 行；42 件", "V25.50 更新", "主料02.03.0017",
+        "MO000007；状态4", "制冷系统1+发泡箱体1", "MO99999999；查无此单",
+        "河北益广/VEN00001", "CGDD000005；黄票打印纸10", "80,000；采购付款",
+    )
+    for filename in ("anchors.json", "anchors.full.json"):
+        data = json.loads((ROOT / "config" / filename).read_text(encoding="utf-8"))
+        for case in data.get("cases", []):
+            if (case.get("assert") or {}).get("verdict") != "通过":
+                continue
+            negative = case.get("negative_criteria", "") or ""
+            for text in stale_positive:
+                assert text not in negative, (filename, case.get("qid"), text)
+
+
+def test_only_binary_v2_profile_exists():
+    assert not (ROOT / "profiles" / "ontoqa-smoke-binary.json").exists()
+    assert not (ROOT / "profiles" / "ontoqa-smoke-binary.yaml").exists()
+    assert (ROOT / "profiles" / "ontoqa-smoke-binary-v2.json").exists()
+    index = json.loads((ROOT / "profiles" / "index.json").read_text(encoding="utf-8"))
+    names = {p.get("name") for p in index.get("profiles", [])}
+    assert "ontoqa-smoke-binary-v2" in names
+    assert "ontoqa-smoke-binary" not in names
 
 
 def test_call_chat_retries(monkeypatch):

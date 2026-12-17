@@ -1,5 +1,5 @@
 {
- "profile": "ontoqa-smoke-binary",
+ "profile": "ontoqa-smoke-binary-v2",
  "base_url": "https://chatbox.smshj.com/api/v1/workspace",
  "assistant_ref": "kd-sales-analysis",
  "gap_seconds": 15,

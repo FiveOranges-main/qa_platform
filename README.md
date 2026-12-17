@@ -440,7 +440,7 @@ Excel 中若含评判标准列，平台会优先按表内标准判卷；五个�
 ```json
 {
   "mode": "run_only",
-  "profile": "ontoqa-smoke-binary",
+  "profile": "ontoqa-smoke-binary-v2",
   "title": "一轮新测试",
   "target": {
     "curl_file": "runs/<task_id>/curl.txt",
@@ -479,7 +479,7 @@ Excel 中若含评判标准列，平台会优先按表内标准判卷；五个�
 ```json
 {
   "mode": "expand_and_run",
-  "profile": "ontoqa-smoke-binary",
+  "profile": "ontoqa-smoke-binary-v2",
   "target": {
     "curl_file": "runs/<task_id>/curl.txt",
     "cookie_env": "QA_COOKIE"
@@ -494,7 +494,7 @@ Excel 中若含评判标准列，平台会优先按表内标准判卷；五个�
     "format": "json",
     "path": "runs/<task_id>/cases.json"
   },
-  "profile": "ontoqa-smoke-binary",
+  "profile": "ontoqa-smoke-binary-v2",
   "expansion": {
     "filter_field_confirmed": false,
     "target_count": 50,
@@ -597,7 +597,7 @@ Invoke-RestMethod `
 python scripts/extract_smoke.py `
   --src 原报告.html `
   --out runs/<task_id> `
-  --profile ontoqa-smoke-binary `
+  --profile ontoqa-smoke-binary-v2 `
   --title "测试标题" `
   --target "被测助手标识" `
   --lead "导语" `
@@ -624,7 +624,7 @@ python scripts/run_collect.py `
   --curl-file runs/<task_id>/curl.txt `
   --out runs/<task_id>/progress.json `
   --cases runs/<task_id>/cases.json `
-  --profile ontoqa-smoke-binary `
+  --profile ontoqa-smoke-binary-v2 `
   --run `
   --failed
 ```
@@ -725,7 +725,7 @@ python scripts/expand_cases.py `
 当前内置：
 
 ```text
-profiles/ontoqa-smoke-binary.json / .yaml
+profiles/ontoqa-smoke-binary-v2.json / .yaml
 profiles/customer-faq-v5.json / .yaml
 ```
 
@@ -780,7 +780,7 @@ PAUSED 已暂停 / FAILED 失败 / CANCELLED 已取消
 │   ├── anchors.example.json
 │   └── templates.example.json
 ├── profiles/
-│   ├── ontoqa-smoke-binary.json / .yaml
+│   ├── ontoqa-smoke-binary-v2.json / .yaml
 │   └── customer-faq-v5.json / .yaml
 ├── prototype/
 │   ├── index.html                  # HTML 骨架
@@ -855,7 +855,7 @@ CGRK99999：返回最接近的 CGRK09999 → 应判不通过
 
 锚题按 `anchor_batch_size` 分批调用模型，默认每批 5 题；可通过 `QA_ANCHOR_BATCH_SIZE` 调整。
 
-当前默认校准口径使用 `profiles/ontoqa-smoke-binary-v2.json`，它在 v1 基础上补充了“查无后提示相近单号不作为查询结果即通过”的口径。旧任务仍冻结 v1。
+当前唯一二元校准口径使用 `profiles/ontoqa-smoke-binary-v2.json`，v1 已删除。
 
 ## 12. 当前限制
 

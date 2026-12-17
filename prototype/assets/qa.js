@@ -1,13 +1,13 @@
-import { S } from './lib/state.js?v=4aca01c1';
-import { go as coreGo, openTokenModal, closeTokenModal, saveApiToken, esc } from './lib/core.js?v=4aca01c1';
-import { renderRows, tog, togAnswer, renderTaskDetail, refreshTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview, toggleManualReview } from './views/detail.js?v=4aca01c1';
-import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, rerunTask, cancelTask, saveTaskCurl, saveTaskSettings, openCurlParse, closeCurlParse, openReview, closeReview, submitReview, clearSelection, toggleSelectAll, toggleTaskSelection, setTaskFilter, batchAction } from './views/tasks.js?v=4aca01c1';
-import { renderReports, setReportTab, publishTaskReport, revokePublishedReport } from './views/reports.js?v=4aca01c1';
-import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js?v=4aca01c1';
-import { setWizardStep, setMode, uploadCasesFile, createTask } from './views/wizard.js?v=4aca01c1';
-import { renderAuth, renderSystem, refreshSystem, loginUser, logoutUser, createUser, setUserRole, resetUserPassword, deleteUser } from './views/system.js?v=4aca01c1';
-import { api } from './lib/core.js?v=4aca01c1';
-import { loadPagerPrefs, savePagerPrefs } from './lib/pager.js?v=4aca01c1';
+import { S } from './lib/state.js?v=c67ad04c';
+import { go as coreGo, openTokenModal, closeTokenModal, saveApiToken, esc } from './lib/core.js?v=c67ad04c';
+import { renderRows, tog, togAnswer, renderTaskDetail, refreshTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview, toggleManualReview } from './views/detail.js?v=c67ad04c';
+import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, rerunTask, cancelTask, saveTaskCurl, saveTaskSettings, openCurlParse, closeCurlParse, openReview, closeReview, submitReview, clearSelection, toggleSelectAll, toggleTaskSelection, setTaskFilter, batchAction } from './views/tasks.js?v=c67ad04c';
+import { renderReports, setReportTab, publishTaskReport, revokePublishedReport } from './views/reports.js?v=c67ad04c';
+import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js?v=c67ad04c';
+import { setWizardStep, setMode, uploadCasesFile, createTask } from './views/wizard.js?v=c67ad04c';
+import { renderAuth, renderSystem, refreshSystem, loginUser, logoutUser, createUser, setUserRole, resetUserPassword, deleteUser } from './views/system.js?v=c67ad04c';
+import { api } from './lib/core.js?v=c67ad04c';
+import { loadPagerPrefs, savePagerPrefs } from './lib/pager.js?v=c67ad04c';
 
 function applyPagerPrefs(){
   const p=loadPagerPrefs();
