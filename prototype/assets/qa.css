@@ -59,6 +59,28 @@ tbody tr:hover{background:#fbfcfe}
 .phase i{display:block}
 .legend{display:flex;gap:16px;font-size:11.5px;color:var(--muted);flex-wrap:wrap}
 .legend span{display:flex;align-items:center;gap:5px}.legend i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.phase-timeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.phase-step{position:relative;display:flex;align-items:center;gap:8px;padding:10px 11px;border:1px solid var(--line2);border-radius:9px;background:var(--panel2);overflow:hidden;min-height:52px}
+.phase-step>i{width:9px;height:9px;border-radius:50%;background:#cbd5e1;flex:0 0 auto;box-shadow:0 0 0 3px rgba(148,163,184,.12)}
+.phase-label{display:flex;flex-direction:column;gap:2px;line-height:1.2;min-width:0}
+.phase-label b{font-size:12px;color:var(--muted)}
+.phase-label time{font-size:10.5px;color:var(--hint);font-family:ui-monospace,Consolas,monospace}
+.phase-step.done{border-color:#bbf7d0;background:var(--green-bg)}
+.phase-step.done>i{background:var(--green);box-shadow:0 0 0 3px rgba(34,197,94,.12)}
+.phase-step.done .phase-label b{color:#166534}
+.phase-step.active{border-color:#93c5fd;background:var(--blue-bg)}
+.phase-step.active>i{background:var(--blue);box-shadow:0 0 0 4px rgba(37,99,235,.18);animation:phasePulse 1.2s ease-in-out infinite}
+.phase-step.active .phase-label b{color:#1d4ed8}
+.phase-step.active::after{content:'';position:absolute;left:0;top:0;bottom:0;width:36%;background:linear-gradient(90deg,transparent,rgba(37,99,235,.12),transparent);animation:phaseSweep 1.8s linear infinite}
+.phase-step.error{border-color:#fecaca;background:var(--red-bg)}
+.phase-step.error>i{background:var(--red);box-shadow:0 0 0 4px rgba(220,38,38,.12)}
+.phase-step.error .phase-label b{color:#b91c1c}
+.phase-pulse{width:6px;height:6px;border-radius:50%;background:var(--blue);margin-left:auto;animation:phasePulse 1s ease-in-out infinite}
+.badge.state-running{position:relative;padding-left:20px}
+.badge.state-running::before{content:'';position:absolute;left:8px;top:50%;width:6px;height:6px;border-radius:50%;background:var(--blue);transform:translateY(-50%);animation:phasePulse 1s ease-in-out infinite}
+@keyframes phasePulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.75)}}
+@keyframes phaseSweep{0%{transform:translateX(-120%)}100%{transform:translateX(320%)}}
+@media(prefers-reduced-motion:reduce){.phase-step.active>i,.phase-step.active::after,.phase-pulse,.badge.state-running::before{animation:none}}
 .row-exp{background:var(--panel2);padding:13px 16px;font-size:12px}
 .row-exp .lbl{color:var(--muted);font-size:11px;margin-bottom:3px}
 .row-exp .blk{margin-bottom:9px}.row-exp .blk:last-child{margin-bottom:0}

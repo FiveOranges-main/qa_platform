@@ -23,10 +23,10 @@ def test_frontend_filter_handler_does_not_reference_global_last_tasks():
     assert "numVal" in tasks.splitlines()[1]
 
 
-def test_frontend_pause_detail_refresh_when_drawer_open():
+def test_frontend_refresh_detail_when_drawer_open():
     qa = (ROOT / "prototype" / "assets" / "qa.js").read_text(encoding="utf-8")
     assert "drawerOpen" in qa
-    assert "!drawerOpen" in qa
+    assert "refreshTaskDetail(d)" in qa
     assert "hashchange" in qa
 
 

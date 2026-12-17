@@ -1,13 +1,13 @@
-import { S } from './lib/state.js?v=333eb3a1';
-import { go as coreGo, openTokenModal, closeTokenModal, saveApiToken, esc } from './lib/core.js?v=333eb3a1';
-import { renderRows, tog, togAnswer, renderTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview, toggleManualReview } from './views/detail.js?v=333eb3a1';
-import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, rerunTask, cancelTask, saveTaskCurl, saveTaskSettings, openCurlParse, closeCurlParse, openReview, closeReview, submitReview, clearSelection, toggleSelectAll, toggleTaskSelection, setTaskFilter, batchAction } from './views/tasks.js?v=333eb3a1';
-import { renderReports, setReportTab, publishTaskReport, revokePublishedReport } from './views/reports.js?v=333eb3a1';
-import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js?v=333eb3a1';
-import { setWizardStep, setMode, uploadCasesFile, createTask } from './views/wizard.js?v=333eb3a1';
-import { renderAuth, renderSystem, refreshSystem, loginUser, logoutUser, createUser, setUserRole, resetUserPassword, deleteUser } from './views/system.js?v=333eb3a1';
-import { api } from './lib/core.js?v=333eb3a1';
-import { loadPagerPrefs, savePagerPrefs } from './lib/pager.js?v=333eb3a1';
+import { S } from './lib/state.js?v=4aca01c1';
+import { go as coreGo, openTokenModal, closeTokenModal, saveApiToken, esc } from './lib/core.js?v=4aca01c1';
+import { renderRows, tog, togAnswer, renderTaskDetail, refreshTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview, toggleManualReview } from './views/detail.js?v=4aca01c1';
+import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, rerunTask, cancelTask, saveTaskCurl, saveTaskSettings, openCurlParse, closeCurlParse, openReview, closeReview, submitReview, clearSelection, toggleSelectAll, toggleTaskSelection, setTaskFilter, batchAction } from './views/tasks.js?v=4aca01c1';
+import { renderReports, setReportTab, publishTaskReport, revokePublishedReport } from './views/reports.js?v=4aca01c1';
+import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js?v=4aca01c1';
+import { setWizardStep, setMode, uploadCasesFile, createTask } from './views/wizard.js?v=4aca01c1';
+import { renderAuth, renderSystem, refreshSystem, loginUser, logoutUser, createUser, setUserRole, resetUserPassword, deleteUser } from './views/system.js?v=4aca01c1';
+import { api } from './lib/core.js?v=4aca01c1';
+import { loadPagerPrefs, savePagerPrefs } from './lib/pager.js?v=4aca01c1';
 
 function applyPagerPrefs(){
   const p=loadPagerPrefs();
@@ -29,14 +29,17 @@ async function refreshLive(){
     renderRecent(tasks);renderTaskCenter(tasks);
     try{S.REPORTS=await api('/api/reports');renderReports()}catch(e){}
     const drawerOpen=document.getElementById('taskDrawer')?.classList.contains('on');
-    if(!drawerOpen&&S.CURRENT_TASK_ID&&tasks.some(t=>t.task_id===S.CURRENT_TASK_ID)){
+    if(drawerOpen&&S.CURRENT_TASK_ID&&tasks.some(t=>t.task_id===S.CURRENT_TASK_ID)){
       const d=await api('/api/tasks/'+encodeURIComponent(S.CURRENT_TASK_ID));
-      renderTaskDetail(d);
-      if((d.view_data||[]).length)renderRows(d.view_data);
+      refreshTaskDetail(d);
     }
   }catch(e){}finally{S.REFRESHING=false}
 }
-function startLiveRefresh(){if(S.REFRESH_TIMER)clearInterval(S.REFRESH_TIMER);S.REFRESH_TIMER=setInterval(refreshLive,15000)}
+function startLiveRefresh(){
+  if(S.REFRESH_TIMER)clearInterval(S.REFRESH_TIMER);
+  S.REFRESH_TIMER=setInterval(refreshLive,15000);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLive()});
 function go(view){coreGo(view);if(view==='system')refreshSystem()}
 function renderTaskCenterFiltered(){
   S.PAGE.tasks.page=1;

@@ -3,9 +3,29 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import model_judge
 import platform_config as cfgmod
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_verified_anchor_criteria_are_correct():
+    data = json.loads((ROOT / "config" / "anchors.json").read_text(encoding="utf-8"))
+    cases = {c.get("qid"): c for c in data.get("cases", [])}
+    sr04 = cases.get("SM-SR-04", {})
+    assert "99.8%" in sr04.get("expected", "")
+    assert "6 行" in sr04.get("expected", "")
+    assert "GUID" in sr04.get("negative_criteria", "")
+    assert "内码口径；主值 99%" not in sr04.get("negative_criteria", "")
+    api01 = cases.get("SM-API-01", {})
+    assert "32 条" in api01.get("expected", "")
+    bom01 = cases.get("SM-BOM-01", {})
+    assert "FIsDefault=0" in bom01.get("expected", "")
+    for qid in ("SM-SR-01", "SM-ORD-01", "SM-ORD-04", "SM-PUR-02"):
+        assert "；" in cases[qid].get("negative_criteria", "")
+        assert "错" in cases[qid].get("negative_criteria", "") or "不是" in cases[qid].get("negative_criteria", "")
 
 
 def test_call_chat_retries(monkeypatch):

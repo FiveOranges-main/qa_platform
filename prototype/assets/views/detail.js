@@ -1,19 +1,53 @@
-import { S } from '../lib/state.js?v=333eb3a1';
-import { esc, api, stateLabel, stateClass, statusBanner, setBusy, toast, go, verdictClass } from '../lib/core.js?v=333eb3a1';
-import { taskDrawerActions } from './tasks.js?v=333eb3a1';
+import { S } from '../lib/state.js?v=4aca01c1';
+import { esc, api, stateLabel, stateClass, statusBanner, setBusy, toast, go, verdictClass } from '../lib/core.js?v=4aca01c1';
+import { taskDrawerActions } from './tasks.js?v=4aca01c1';
 
-function renderRows(data){
+const PHASES=[
+  {key:'created', label:'创建', states:['CREATED']},
+  {key:'validate', label:'校验', states:['VALIDATING']},
+  {key:'expand', label:'拓展', states:['EXPANDING','WAIT_CONFIRM']},
+  {key:'collect', label:'采集', states:['COLLECTING']},
+  {key:'score', label:'判定', states:['SCORING','WAIT_REVIEW']},
+  {key:'report', label:'报告', states:['REPORTING','DONE']},
+];
+const RUNNING_STATES=['CREATED','VALIDATING','EXPANDING','COLLECTING','SCORING','REPORTING'];
+function phaseIndex(state){
+  return PHASES.findIndex(p=>p.states.includes(state));
+}
+function renderTaskPhase(events,state){
+  const el=document.getElementById('taskPhase');if(!el)return;
+  el.className='legend phase-timeline';
+  const times={};let last=-1;
+  (events||[]).filter(e=>e.event==='state'&&e.state).forEach(e=>{
+    const idx=phaseIndex(e.state);
+    if(idx>=0){times[idx]=e.time;last=idx}
+  });
+  let current=phaseIndex(state);
+  if(current<0)current=last;
+  const done=state==='DONE',error=['PAUSED','FAILED','CANCELLED'].includes(state);
+  el.innerHTML=PHASES.map((p,i)=>{
+    const cls=done||i<current?'done':(i===current?(error?'error':'active'):'pending');
+    const time=times[i]?`<time>${esc(String(times[i]).slice(11,19))}</time>`:'<time>—</time>';
+    const marker=cls==='active'?'<span class="phase-pulse"></span>':'';
+    return `<div class="phase-step ${cls}"><i></i><div class="phase-label"><b>${esc(p.label)}</b>${time}</div>${marker}</div>`;
+  }).join('');
+}
+
+function renderRows(data,preserve){
   const order={'未采集':0,'不通过':1,'待判定':2,'条件通过':3,'通过':4};
+  const root=document.getElementById('caseRows');if(!root)return;
+  const openRows=new Set([...root.querySelectorAll('tr.row-exp')].filter(e=>e.style.display!=='none').map(e=>e.dataset.qid));
+  const openAnswers=new Set([...root.querySelectorAll('.answer[data-qid]')].filter(e=>e.style.display==='block').map(e=>e.dataset.qid));
   S.DATA=(data||[]).slice().sort((a,b)=>(order[a.verdict]??5)-(order[b.verdict]??5));
-  document.getElementById('caseRows').innerHTML=S.DATA.map((d,i)=>{
-    const cls=verdictClass(d.verdict);
-    const answer=d.answer_html?`<div class="answer-toggle" onclick="togAnswer(${i})"><span id="ansArrow${i}">▸</span> 助手回答 <span class="hint">${d.anslen} 字 · 点击展开</span></div><div class="answer" id="ans${i}" style="display:none">${d.answer_html}</div>`:
+  root.innerHTML=S.DATA.map((d,i)=>{
+    const cls=verdictClass(d.verdict),qid=esc(d.qid);
+    const answer=d.answer_html?`<div class="answer-toggle" onclick="togAnswer(${i})"><span data-answer-qid="${qid}">▸</span> 助手回答 <span class="hint">${d.anslen} 字 · 点击展开</span></div><div class="answer" id="ans${i}" data-qid="${qid}" style="display:none">${d.answer_html}</div>`:
       `<div class="answer muted">${d.collect_error?('采集失败：'+esc(d.collect_error)):'尚未采集到回答'}</div>`;
     return `<tr onclick="tog(${i})" style="cursor:pointer">
       <td class="mono">${esc(d.qid)}</td><td>${esc(d.cat)}</td><td>${esc(d.prompt)}</td>
       <td><span class="badge ${cls}">${esc(d.verdict)}</span></td>
       <td class="mono">${d.elapsed}s</td><td class="mono">${d.anslen}</td><td class="hint">▾</td></tr>
-    <tr id="ex${i}" style="display:none"><td colspan="7" class="row-exp">
+    <tr class="row-exp" id="ex${i}" data-qid="${qid}" style="display:none"><td colspan="7" class="row-exp">
       <div class="blk">${answer}</div>
       <div class="blk"><div class="lbl">预期要点</div>${esc(d.expected)}</div>
       ${d.reason?`<div class="blk"><div class="lbl">判定依据</div>${esc(d.reason)}</div>`:''}
@@ -21,9 +55,17 @@ function renderRows(data){
       <div class="hint">当前状态：${esc(d.verdict)} · 采集耗时 ${d.elapsed}s · 答案 ${d.anslen} 字</div>
     </td></tr>`;
   }).join('');
+  if(preserve){
+    root.querySelectorAll('tr.row-exp[data-qid]').forEach(e=>{
+      if(openRows.has(e.dataset.qid)){e.style.display='table-row';const a=e.previousElementSibling?.querySelector('.hint');if(a)a.textContent='▾'}
+    });
+    root.querySelectorAll('.answer[data-qid]').forEach(e=>{
+      if(openAnswers.has(e.dataset.qid)){e.style.display='block';const a=[...root.querySelectorAll('[data-answer-qid]')].find(x=>x.dataset.answerQid===e.dataset.qid);if(a)a.textContent='▾'}
+    });
+  }
 }
-function tog(i){const e=document.getElementById('ex'+i);e.style.display=e.style.display==='none'?'table-row':'none'}
-function togAnswer(i){const e=document.getElementById('ans'+i),a=document.getElementById('ansArrow'+i);if(!e)return;e.style.display=e.style.display==='none'?'block':'none';if(a)a.textContent=e.style.display==='none'?'▸':'▾'}
+function tog(i){const e=document.getElementById('ex'+i);if(!e)return;const open=e.style.display!=='none';e.style.display=open?'none':'table-row';const a=e.previousElementSibling?.querySelector('.hint');if(a)a.textContent=open?'▾':'▴'}
+function togAnswer(i){const e=document.getElementById('ans'+i);if(!e)return;const a=[...document.querySelectorAll('#caseRows [data-answer-qid]')].find(x=>x.dataset.answerQid===e.dataset.qid);const open=e.style.display!=='none';e.style.display=open?'none':'block';if(a)a.textContent=open?'▸':'▾'}
 function setText(id,value){const e=document.getElementById(id);if(e)e.textContent=value||'—'}
 function toggleManualReview(force){
   const body=document.getElementById('manualReviewBody'),btn=document.getElementById('manualReviewToggleBtn');
@@ -149,7 +191,7 @@ function renderTaskDetail(d){
   const t=d.task||{};const detail=d.detail||{};
   setText('tdTaskTitle',t.title||t.task_id);
   setText('tdTaskMeta','编号：'+String(t.task_id||'').split('_').slice(-1)[0]+' · 判卷标准：'+(t.profile||''));
-  setText('tdTaskState',stateLabel(t.state));const el=document.getElementById('tdTaskState');if(el)el.className='badge '+stateClass(t.state);
+  setText('tdTaskState',stateLabel(t.state));const el=document.getElementById('tdTaskState');if(el)el.className='badge '+stateClass(t.state)+(RUNNING_STATES.includes(t.state)?' state-running':'');
   setText('tdTaskFlow',t.mode==='expand_and_run'?'拓展后执行':'仅执行');
   setText('tdTaskTarget',t.target);
   setText('tdTaskCreated',t.created_at);
@@ -177,12 +219,26 @@ function renderTaskDetail(d){
   }
   const actions=document.getElementById('tdTaskActions');
   if(actions&&t.task_id)actions.innerHTML=taskDrawerActions(t);
-  const phase=document.getElementById('taskPhase');
-  if(phase){
-    const ev=(d.events||[]).filter(e=>e.event==='state').slice(-6);
-    phase.innerHTML=ev.map(e=>`<span><i style="background:var(--blue)"></i>${esc(e.time)} ${esc(stateLabel(e.state))}</span>`).join('')||'<span>暂无事件</span>';
-  }
+  renderTaskPhase(d.events,t.state);
   setText('caseSummary',(d.view_data||[]).length+' 条 · 已采集 '+(t.collected||0)+'/'+t.case_count+' · 已判定 '+(t.judged||0)+'/'+t.case_count);
+}
+function refreshTaskDetail(d){
+  const t=d.task||{},detail=d.detail||{};
+  setText('tdTaskTitle',t.title||t.task_id);
+  setText('tdTaskMeta','编号：'+String(t.task_id||'').split('_').slice(-1)[0]+' · 判卷标准：'+(t.profile||''));
+  setText('tdTaskState',stateLabel(t.state));const badge=document.getElementById('tdTaskState');
+  if(badge)badge.className='badge '+stateClass(t.state)+(RUNNING_STATES.includes(t.state)?' state-running':'');
+  setText('tdTaskStatus',detail.error||stateLabel(t.state));
+  const banner=document.getElementById('tdTaskBanner');
+  if(banner){
+    const info=statusBanner(t,detail);
+    banner.className='status-banner '+info.cls;
+    banner.innerHTML='<b>当前状态：</b>'+esc(stateLabel(t.state))+'<br><b>原因：</b>'+esc(info.text)
+      +'<div class="next-action"><b>下一步：</b>'+esc(info.next||'')+'</div>';
+  }
+  renderTaskPhase(d.events,t.state);
+  setText('caseSummary',(d.view_data||[]).length+' 条 · 已采集 '+(t.collected||0)+'/'+t.case_count+' · 已判定 '+(t.judged||0)+'/'+t.case_count);
+  renderRows(d.view_data||[],true);
 }
 async function openTaskDetail(id){
   try{
@@ -199,4 +255,4 @@ function closeTaskDetail(){
   document.getElementById('taskDrawer')?.classList.remove('on');
 }
 
-export {closeTaskDetail, collectManualReview, openTaskDetail, renderManualReview, renderRerunCompare, renderStability, renderRows, renderTaskDetail, saveManualReview, setText, tog, togAnswer, toggleManualReview};
+export {closeTaskDetail, collectManualReview, openTaskDetail, refreshTaskDetail, renderManualReview, renderRerunCompare, renderStability, renderRows, renderTaskDetail, saveManualReview, setText, tog, togAnswer, toggleManualReview};

@@ -1,6 +1,6 @@
-import { S } from '../lib/state.js?v=333eb3a1';
-import { esc, val, numVal, checked, api, stateBadge, stateLabel, setBusy, toast, statusBanner, taskStatusGroup, reportUrl, defaultDims } from '../lib/core.js?v=333eb3a1';
-import { paginate, renderPager } from '../lib/pager.js?v=333eb3a1';
+import { S } from '../lib/state.js?v=4aca01c1';
+import { esc, val, numVal, checked, api, stateBadge, stateLabel, setBusy, toast, statusBanner, taskStatusGroup, reportUrl, defaultDims } from '../lib/core.js?v=4aca01c1';
+import { paginate, renderPager } from '../lib/pager.js?v=4aca01c1';
 
 function taskActions(t){
   const id=esc(t.task_id);

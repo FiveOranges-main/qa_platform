@@ -101,6 +101,22 @@ def test_task_buttons_are_fixed_three():
     assert "blankRows" in _read(ASSETS / "views" / "reports.js")
 
 
+def test_task_detail_refreshes_while_drawer_is_open():
+    qa = _read(ASSETS / "qa.js")
+    detail = _read(ASSETS / "views" / "detail.js")
+    css = _read(ASSETS / "qa.css")
+    assert "if(drawerOpen" in qa
+    assert "refreshTaskDetail(d)" in qa
+    assert "setInterval(refreshLive,15000)" in qa
+    assert "visibilitychange" in qa
+    assert "function refreshTaskDetail" in detail
+    assert "renderRows(d.view_data||[],true)" in detail
+    assert "phase-timeline" in detail
+    assert "@keyframes phasePulse" in css
+    assert "@keyframes phaseSweep" in css
+    assert "state-running" in css
+
+
 def test_report_center_has_mine_and_square():
     reports = _read(ASSETS / "views" / "reports.js")
     assert "我的报告" in reports
