@@ -1,6 +1,6 @@
-import { S } from '../lib/state.js?v=c67ad04c';
-import { esc, api, stateLabel, stateClass, statusBanner, setBusy, toast, go, verdictClass } from '../lib/core.js?v=c67ad04c';
-import { taskDrawerActions } from './tasks.js?v=c67ad04c';
+import { S } from '../lib/state.js?v=6d85ffa1';
+import { esc, api, stateLabel, stateClass, statusBanner, setBusy, toast, go, verdictClass } from '../lib/core.js?v=6d85ffa1';
+import { taskDrawerActions } from './tasks.js?v=6d85ffa1';
 
 const PHASES=[
   {key:'created', label:'创建', states:['CREATED']},
@@ -84,7 +84,7 @@ function renderManualReview(review){
   toggleManualReview(false);
   const done=review.items.filter(x=>x.manual||x.rejudged).length;
   setText('manualReviewProgress','已判读 '+done+' / '+review.items.length);
-  const verdictOpts=(review.verdicts||[]).map(v=>`<option value="${esc(v.label)}">${esc(v.label)}</option>`).join('');
+  const verdictOpts='<option value="">请选择判定</option>'+(review.verdicts||[]).map(v=>`<option value="${esc(v.label)}">${esc(v.label)}</option>`).join('');
   itemsEl.innerHTML=review.items.map((it,i)=>{
     const q=esc(it.qid),answer=esc(it.answer||'（未采集到回答）');
     const state=it.manual?'<span class="badge b-pass">已判读</span>':'<span class="badge b-wait">待判读</span>';

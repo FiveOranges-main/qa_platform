@@ -211,6 +211,63 @@ log "启动 PostgreSQL 并对齐数据库密码..."
 $DC up -d --no-deps postgres >/dev/null
 sync_postgres_password
 
+# 宿主机 config/profiles 目录会覆盖镜像内同名目录。
+# 镜像 default 副本中的版本化配置必须随部署同步，避免旧锚题/旧 profile 长期生效。
+sync_versioned_config() {
+  local tmp_name="qa-platform-config-sync-$$"
+  local host_config host_profiles
+  host_config="$($DC config 2>/dev/null | awk '
+    /^[[:space:]]*api:/ { in_api=1; src=""; next }
+    in_api && /^[[:space:]]{2}[A-Za-z0-9_-]+:/ { in_api=0 }
+    in_api && /source:/ { src=$2; next }
+    in_api && src && /target: \/app\/config([[:space:]]|$)/ { print src; exit }
+  ')"
+  host_profiles="$($DC config 2>/dev/null | awk '
+    /^[[:space:]]*api:/ { in_api=1; src=""; next }
+    in_api && /^[[:space:]]{2}[A-Za-z0-9_-]+:/ { in_api=0 }
+    in_api && /source:/ { src=$2; next }
+    in_api && src && /target: \/app\/profiles([[:space:]]|$)/ { print src; exit }
+  ')"
+  if [ -z "$host_config" ] || [ -z "$host_profiles" ]; then
+    log "警告: 无法解析 config/profiles 挂载目录，跳过版本化配置同步"
+    return 0
+  fi
+
+  docker rm -f "$tmp_name" >/dev/null 2>&1 || true
+  docker create --name "$tmp_name" "$NEW_API_IMAGE" true >/dev/null 2>&1 \
+    || { log "警告: 无法从新 API 镜像读取默认配置，跳过同步"; return 0; }
+
+  mkdir -p "$host_config/adapters" "$host_profiles"
+  local file
+  for file in \
+    anchors.json \
+    anchors.full.json \
+    anchors.example.json \
+    platform.example.json \
+    templates.example.json \
+    adapters/k3cloud.example.json \
+    adapters/ontoqa.example.json
+  do
+    docker cp "$tmp_name:/app/defaults/config/$file" "$host_config/$file" >/dev/null 2>&1 \
+      || log "警告: 同步默认配置失败: config/$file"
+  done
+  for file in \
+    index.json \
+    customer-faq-v5.json \
+    customer-faq-v5.yaml \
+    ontoqa-smoke-binary-v2.json \
+    ontoqa-smoke-binary-v2.yaml
+  do
+    docker cp "$tmp_name:/app/defaults/profiles/$file" "$host_profiles/$file" >/dev/null 2>&1 \
+      || log "警告: 同步默认 profile 失败: profiles/$file"
+  done
+  rm -f "$host_profiles/ontoqa-smoke-binary.json" "$host_profiles/ontoqa-smoke-binary.yaml"
+  docker rm -f "$tmp_name" >/dev/null 2>&1 || true
+  log "版本化配置已从新 API 镜像同步到挂载目录"
+}
+
+sync_versioned_config
+
 log "重建 web/api/gateway（含 gateway，重新解析 web/api 上游）..."
 $DC up -d --no-deps --force-recreate web api >/dev/null
 $DC up -d --no-deps --force-recreate gateway >/dev/null

@@ -62,6 +62,11 @@ class PipelineStale(RuntimeError):
     pass
 
 
+class PipelineManualReview(RuntimeError):
+    """自动判读不可用时，保留采集结果并转入人工判读。"""
+    pass
+
+
 ACTIVE_STATES = ("CREATED", "VALIDATING", "EXPANDING", "COLLECTING", "SCORING", "REPORTING")
 MANUAL_STATES = ("WAIT_REVIEW", "DONE", "FAILED")
 
@@ -754,6 +759,10 @@ def _run_task(task_id):
     except PipelinePause as e:
         _state(task_id, "PAUSED", error=str(e))
         store.release_lock(task_id)
+    except PipelineManualReview as e:
+        _state(task_id, "WAIT_REVIEW", error=str(e))
+        store.event(task_id, "WAIT_REVIEW", "manual_review_fallback", str(e))
+        store.release_lock(task_id)
     except PipelineFail as e:
         _state(task_id, "FAILED", error=str(e))
         store.release_lock(task_id)
@@ -937,28 +946,36 @@ def _score(task_id, rd, payload, profile):
             r["summary"] = "真采集回答（%d字）" % len(ans)
             r["collected_elapsed"] = (progress.get(qid) or {}).get("elapsed")
             r["collected_session"] = (progress.get(qid) or {}).get("session_id")
+        if r.get("verdict") in (None, "", "未采集") and r.get("answer_html"):
+            if profile.get("verdict_mode", "score") == "binary":
+                r["verdict"] = "待判读"
+            else:
+                for d in profile.get("dimensions", []) or []:
+                    r.setdefault(d.get("key"), d.get("min", 0))
+    _write(rd / "results.json", results)
     exec_cfg = payload.get("execution") or {}
     store.event(task_id, "SCORING", "judge_mode",
                 "自动判读：%s" % ("开启" if exec_cfg.get("auto_judge", True) else "关闭"))
     if exec_cfg.get("auto_judge", True):
-        from model_judge import judge, merge_judgements, model_meta, run_anchor_calibration
-        ok, detail = run_anchor_calibration(profile)
+        from model_judge import ModelError, judge, merge_judgements, model_meta, run_anchor_calibration
+        try:
+            ok, detail = run_anchor_calibration(profile)
+        except ModelError as e:
+            raise PipelineManualReview("自动判读服务不可用，已保留采集结果，可人工判读：%s" % e)
         store.event(task_id, "SCORING", "anchor_calibration", detail)
         if not ok:
             raise PipelineFail(detail)
-        items, meta = judge(cases, results, profile)
+        try:
+            items, meta = judge(cases, results, profile)
+        except ModelError as e:
+            raise PipelineManualReview("自动判读服务不可用，已保留采集结果，可人工判读：%s" % e)
         merge_judgements(results, items, profile)
         store.save_model_run(task_id, meta)
         task = _read(rd / "task.json", {})
         task["model"] = meta
         _write(rd / "task.json", task)
     else:
-        if profile.get("verdict_mode", "score") == "binary":
-            for c in cases:
-                r = results.setdefault(c["qid"], {})
-                if not r.get("verdict"):
-                    r["verdict"] = "未采集"
-        else:
+        if profile.get("verdict_mode", "score") != "binary":
             from render_report import validate_score_results
             try:
                 validate_score_results(cases, results, profile)
@@ -1228,7 +1245,7 @@ def view_data(task_id):
         p = progress.get(qid) or {}
         raw_answer = p.get("answer")
         verdict = r.get("verdict", "")
-        if not verdict:
+        if not verdict or (verdict == "未采集" and raw_answer):
             total = r.get("total")
             if total is None and th:
                 dims = [d.get("key") for d in profile.get("dimensions", [])]
@@ -1238,7 +1255,8 @@ def view_data(task_id):
                 verdict = ("通过" if total >= th.get("pass", 85) else
                            "条件通过" if total >= th.get("conditional", 70) else "不通过")
             else:
-                verdict = "待判定" if raw_answer else "未采集"
+                verdict = ("待判读" if profile.get("verdict_mode", "binary") == "binary"
+                           else "待判定") if raw_answer else "未采集"
         ans = r.get("answer_html") or to_html(raw_answer)
         rows.append({
             "qid": qid, "cat": c.get("category", ""), "orig": c.get("orig", ""),

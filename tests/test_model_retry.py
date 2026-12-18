@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import model_judge
@@ -141,3 +142,57 @@ def test_judge_batches_cases(monkeypatch):
     assert len(items) == 5
     assert seen == [["0", "1"], ["2", "3"], ["4"]]
     assert meta["judge_batches"] == 3
+
+
+def test_model_failure_falls_back_to_manual_review(tmp_path, monkeypatch):
+    import platform_engine as engine
+
+    cases = [{"qid": "Q1", "prompt": "题", "expected": ""}]
+    (tmp_path / "cases.json").write_text(json.dumps(cases, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "results.json").write_text(
+        json.dumps({"Q1": {"verdict": "未采集"}}, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "progress.json").write_text(
+        json.dumps({"Q1": {"answer": "已采集回答", "elapsed": 1.2}}, ensure_ascii=False), encoding="utf-8")
+
+    events = []
+    monkeypatch.setattr(engine.store, "event", lambda *a, **k: events.append(a))
+    monkeypatch.setattr(engine, "_ensure_active", lambda task_id: None)
+
+    class FakeModelError(Exception):
+        pass
+
+    import types
+    fake_model_judge = types.ModuleType("model_judge")
+    fake_model_judge.ModelError = FakeModelError
+    fake_model_judge.judge = lambda *a, **k: None
+    fake_model_judge.merge_judgements = lambda *a, **k: None
+    fake_model_judge.model_meta = lambda: {}
+    fake_model_judge.run_anchor_calibration = lambda profile: (_ for _ in ()).throw(
+        FakeModelError("模型调用失败（重试 2 次）: HTTP Error 401: Unauthorized"))
+    monkeypatch.setitem(sys.modules, "model_judge", fake_model_judge)
+
+    try:
+        engine._score("t1", tmp_path, {"execution": {"auto_judge": True}},
+                      {"verdict_mode": "binary", "dimensions": []})
+    except engine.PipelineManualReview as e:
+        assert "人工判读" in str(e)
+    else:
+        raise AssertionError("expected PipelineManualReview")
+
+    saved = json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))
+    assert "已采集回答" in saved["Q1"]["answer_html"]
+    assert saved["Q1"]["verdict"] == "待判读"
+
+
+def test_deploy_syncs_versioned_config():
+    text = (ROOT / "scripts" / "deploy.sh").read_text(encoding="utf-8")
+    for marker in (
+        "sync_versioned_config",
+        "/app/defaults/config/$file",
+        "/app/defaults/profiles/$file",
+        "anchors.json",
+        "anchors.full.json",
+        "ontoqa-smoke-binary-v2.json",
+        "ontoqa-smoke-binary.json",
+    ):
+        assert marker in text

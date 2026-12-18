@@ -1,4 +1,4 @@
-import { S } from './state.js?v=c67ad04c';
+import { S } from './state.js?v=6d85ffa1';
 
 function go(v){
   if(v!=='tasks'&&typeof closeTaskDetail==='function')closeTaskDetail();

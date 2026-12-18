@@ -1,6 +1,6 @@
-import { S } from '../lib/state.js?v=c67ad04c';
-import { esc, api, toast, reportUrl } from '../lib/core.js?v=c67ad04c';
-import { paginate, renderPager } from '../lib/pager.js?v=c67ad04c';
+import { S } from '../lib/state.js?v=6d85ffa1';
+import { esc, api, toast, reportUrl } from '../lib/core.js?v=6d85ffa1';
+import { paginate, renderPager } from '../lib/pager.js?v=6d85ffa1';
 
 function currentUsername(){
   return String((S.AUTH||{}).user?.username||'local');

@@ -1,5 +1,5 @@
-import { S } from '../lib/state.js?v=c67ad04c';
-import { esc, api, numVal, toast, defaultDims, modeLabel } from '../lib/core.js?v=c67ad04c';
+import { S } from '../lib/state.js?v=6d85ffa1';
+import { esc, api, numVal, toast, defaultDims, modeLabel } from '../lib/core.js?v=6d85ffa1';
 
 function isNewProf(){return S.curKey==='__new__'}
 function dimRows(dims){
