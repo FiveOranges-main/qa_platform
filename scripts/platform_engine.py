@@ -1284,18 +1284,22 @@ def task_brief(row):
     judged = 0
     if profile_mode(task) == "binary":
         passed = sum(1 for v in results.values() if v.get("verdict") == "通过")
-        judged = sum(1 for v in results.values() if v.get("verdict") and v.get("verdict") != "未采集")
+        judged = sum(1 for v in results.values()
+                     if v.get("verdict") in ("通过", "不通过", "条件通过"))
     else:
         keys = []
         try:
             profile, _, _ = load_profile(task.get("profile", ""))
             keys = [d.get("key") for d in profile.get("dimensions", [])]
             line = profile.get("thresholds", {}).get("pass", 85)
-            passed = sum(1 for v in results.values()
+            complete = [v for v in results.values()
+                        if v.get("model_judged") or v.get("manual_reviewed")]
+            passed = sum(1 for v in complete
                          if sum(v.get(k, 0) for k in keys if isinstance(v.get(k), (int, float))) >= line)
-            judged = sum(1 for v in results.values() if any(k in v for k in keys))
+            judged = len(complete)
         except Exception:
             passed = 0
+            judged = 0
     return {
         "task_id": row["task_id"], "state": row["state"], "mode": row["mode"],
         "profile": row["profile"], "target": row["target"], "title": task.get("title", row["task_id"]),

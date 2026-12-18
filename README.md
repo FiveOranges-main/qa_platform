@@ -827,8 +827,8 @@ PAUSED 已暂停 / FAILED 失败 / CANCELLED 已取消
 平台已内置基于 `ontoqa_11-30冒烟测试30条_判定报告.html` 和对应判定回填 xlsx 的锚题资产：
 
 ```text
-config/anchors.json        默认锚题集：12 条代表性正例 + 3 条已知错误答案负例
-config/anchors.full.json   全量锚题集：30 条正例
+config/anchors.json        当前锚题集：20 条 K3 实时取数高代表性锚题
+config/anchors.full.json   当前锚题集：20 条，与默认锚题集一致
 assets/reference/ontoqa_smoke30_report.html   原始 30 条判定报告
 runs/ontoqa_smoke30/       30 条基线任务，含 cases/results/task/report
 ```
@@ -851,7 +851,7 @@ SKD00000015：无法取到日期与状态 → 应判不通过
 CGRK99999：返回最接近的 CGRK09999 → 应判不通过
 ```
 
-模型判读前会先跑 `config/anchors.json`；校准不通过时任务停止，不进入正式判定。全量锚题可用于更严格的人工/离线校准。
+模型判读前会先跑 `config/anchors.json`；校准不通过时任务停止，不进入正式判定。当前锚题集为 20 条 K3 实时取数高代表性锚题。
 
 锚题按 `anchor_batch_size` 分批调用模型，默认每批 5 题；可通过 `QA_ANCHOR_BATCH_SIZE` 调整。
 

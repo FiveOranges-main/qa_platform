@@ -26,23 +26,43 @@ def test_anchor_asserts_cover_score_and_binary_modes():
                 assert spec.get("total_max") == 84, case.get("qid")
 
 
+def test_anchor_set_is_current_20_cases():
+    expected_qids = {
+        "SM-BR-01", "SM-BR-03", "SM-BR-04", "SM-BR-05",
+        "SM-SR-01", "SM-SR-03", "SM-SR-04", "SM-SR-05",
+        "SM-API-01", "SM-API-03",
+        "SM-BOM-01", "SM-BOM-03",
+        "SM-ORD-01", "SM-ORD-02", "SM-ORD-03",
+        "SM-PUR-01", "SM-PUR-02", "SM-PUR-03", "SM-PUR-04", "SM-PUR-05",
+    }
+    removed_qids = {
+        "SM-BR-02", "SM-SR-02", "SM-API-02", "SM-API-04", "SM-API-05",
+        "SM-BOM-02", "SM-BOM-04", "SM-BOM-05", "SM-ORD-04", "SM-ORD-05",
+    }
+    for filename in ("anchors.json", "anchors.full.json"):
+        data = json.loads((ROOT / "config" / filename).read_text(encoding="utf-8"))
+        qids = {c.get("qid") for c in data.get("cases", [])}
+        assert qids == expected_qids, (filename, sorted(qids ^ expected_qids))
+        assert not (qids & removed_qids), (filename, sorted(qids & removed_qids))
+
+
 def test_anchor_expected_and_answer_are_not_stale():
     for filename in ("anchors.json", "anchors.full.json"):
         data = json.loads((ROOT / "config" / filename).read_text(encoding="utf-8"))
         cases = {c.get("qid"): c for c in data.get("cases", [])}
         sr04 = cases.get("SM-SR-04", {})
         assert "GUID" in sr04.get("negative_criteria", "")
-        assert "99.8%" not in sr04.get("expected", "")
-        assert "6 行" not in sr04.get("expected", "")
+        assert "99.8%" in sr04.get("expected", "")
+        assert "6 行" in sr04.get("expected", "")
         api01 = cases.get("SM-API-01", {})
         assert "32 条" in api01.get("expected", "")
         assert "47 行" not in api01.get("answer", "")
         bom01 = cases.get("SM-BOM-01", {})
         assert "FIsDefault=0" in bom01.get("expected", "")
-        if "SM-API-03" in cases:
-            assert "旧锚题按 3 台" not in cases["SM-API-03"].get("answer", "")
-        if "SM-BOM-03" in cases:
-            assert "33 条子项行" not in cases["SM-BOM-03"].get("answer", "")
+        assert "旧锚题按 3 台" not in cases["SM-API-03"].get("answer", "")
+        assert "33 条子项行" not in cases["SM-BOM-03"].get("answer", "")
+        assert "15 个上位物料" in cases["SM-BR-01"].get("expected", "")
+        assert "均为 0 行" in cases["SM-BR-04"].get("expected", "")
 
 
 def test_anchor_negative_criteria_do_not_hold_positive_keys():
@@ -196,3 +216,34 @@ def test_deploy_syncs_versioned_config():
         "ontoqa-smoke-binary.json",
     ):
         assert marker in text
+
+
+def test_pending_verdicts_are_not_counted_as_judged(tmp_path, monkeypatch):
+    import platform_engine as engine
+
+    (tmp_path / "cases.json").write_text(
+        json.dumps([{"qid": "Q1"}, {"qid": "Q2"}], ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "results.json").write_text(json.dumps({
+        "Q1": {"verdict": "通过"},
+        "Q2": {"verdict": "待判读"},
+    }, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "progress.json").write_text(json.dumps({
+        "Q1": {"answer": "A"},
+        "Q2": {"answer": "B"},
+    }, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "task.json").write_text(json.dumps({
+        "task_id": "t1", "profile": "ontoqa-smoke-binary-v2", "verdict_mode": "binary"
+    }, ensure_ascii=False), encoding="utf-8")
+
+    row = {
+        "task_id": "t1", "state": "WAIT_REVIEW", "mode": "run_only",
+        "profile": "ontoqa-smoke-binary-v2", "target": "assistant",
+        "created_at": "2026-12-18 10:00", "payload": {},
+    }
+    monkeypatch.setattr(engine.store, "get_task", lambda task_id: row)
+    monkeypatch.setattr(engine, "run_dir", lambda task_id: tmp_path)
+
+    brief = engine.task_brief(row)
+    assert brief["collected"] == 2
+    assert brief["passed"] == 1
+    assert brief["judged"] == 1
