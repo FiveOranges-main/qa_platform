@@ -95,7 +95,9 @@ def _apply_env_overrides(cfg, root: Path):
                ("retry_limit", "QA_MODEL_RETRY_LIMIT"))
     str_env = (("provider", "QA_MODEL_PROVIDER"), ("api_url", "QA_MODEL_API_URL"),
                ("api_key_env", "QA_MODEL_API_KEY_ENV"), ("name", "QA_MODEL_NAME"),
-               ("version", "QA_MODEL_VERSION"), ("anchors_file", "QA_ANCHORS_FILE"))
+               ("version", "QA_MODEL_VERSION"), ("anchors_file", "QA_ANCHORS_FILE"),
+               ("anchor_mode", "QA_ANCHOR_MODE"),
+               ("anchor_cache_file", "QA_ANCHOR_CACHE_FILE"))
     for key, env in str_env:
         if os.environ.get(env):
             model[key] = os.environ[env]
@@ -105,6 +107,9 @@ def _apply_env_overrides(cfg, root: Path):
                 model[key] = int(os.environ[env])
             except ValueError:
                 pass
+    if os.environ.get("QA_ANCHOR_SMOKE_QIDS"):
+        model["anchor_smoke_qids"] = [x.strip() for x in os.environ["QA_ANCHOR_SMOKE_QIDS"].split(",")
+                                      if x.strip()]
     if os.environ.get("QA_MODEL_RETRY_BACKOFF"):
         try:
             model["retry_backoff_seconds"] = float(os.environ["QA_MODEL_RETRY_BACKOFF"])
@@ -206,6 +211,11 @@ def load_config() -> dict:
     cfg["model"].setdefault("timeout", int(os.environ.get("QA_MODEL_TIMEOUT", "300")))
     cfg["model"].setdefault("anchors_file", os.environ.get("QA_ANCHORS_FILE", str(root / "config" / "anchors.json")))
     cfg["model"].setdefault("anchor_batch_size", int(os.environ.get("QA_ANCHOR_BATCH_SIZE", "5")))
+    cfg["model"].setdefault("anchor_mode", os.environ.get("QA_ANCHOR_MODE", "smoke"))
+    cfg["model"].setdefault(
+        "anchor_smoke_qids",
+        ["SM-BR-01", "SM-SR-01", "SM-SR-04", "SM-API-03", "SM-BOM-03", "SM-ORD-01", "SM-PUR-04"])
+    cfg["model"].setdefault("anchor_cache_file", os.environ.get("QA_ANCHOR_CACHE_FILE", "anchor_calibration.json"))
     cfg["model"].setdefault("judge_batch_size", int(os.environ.get("QA_JUDGE_BATCH_SIZE", "0")))
     cfg["model"].setdefault("retry_limit", int(os.environ.get("QA_MODEL_RETRY_LIMIT", "2")))
     cfg["model"].setdefault("retry_backoff_seconds", float(os.environ.get("QA_MODEL_RETRY_BACKOFF", "1")))

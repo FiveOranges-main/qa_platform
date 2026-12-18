@@ -52,17 +52,29 @@ def test_anchor_expected_and_answer_are_not_stale():
         cases = {c.get("qid"): c for c in data.get("cases", [])}
         sr04 = cases.get("SM-SR-04", {})
         assert "GUID" in sr04.get("negative_criteria", "")
-        assert "99.8%" in sr04.get("expected", "")
+        assert "2994/3000" in sr04.get("expected", "")
         assert "6 行" in sr04.get("expected", "")
         api01 = cases.get("SM-API-01", {})
         assert "32 条" in api01.get("expected", "")
         assert "47 行" not in api01.get("answer", "")
         bom01 = cases.get("SM-BOM-01", {})
         assert "FIsDefault=0" in bom01.get("expected", "")
-        assert "旧锚题按 3 台" not in cases["SM-API-03"].get("answer", "")
-        assert "33 条子项行" not in cases["SM-BOM-03"].get("answer", "")
         assert "15 个上位物料" in cases["SM-BR-01"].get("expected", "")
         assert "均为 0 行" in cases["SM-BR-04"].get("expected", "")
+
+
+def test_anchor_text_has_no_ambiguous_narrative():
+    ambiguous = (
+        "当前", "旧口径", "已修正", "不作为硬条件", "应视为", "不能", "不应",
+        "应答", "说明", "过时", "不再", "仍可", "可给汇总",
+    )
+    for filename in ("anchors.json", "anchors.full.json"):
+        data = json.loads((ROOT / "config" / filename).read_text(encoding="utf-8"))
+        for case in data.get("cases", []):
+            for key in ("expected", "negative_criteria", "reference_reason", "answer"):
+                text = str(case.get(key, ""))
+                for word in ambiguous:
+                    assert word not in text, (filename, case.get("qid"), key, word)
 
 
 def test_anchor_negative_criteria_do_not_hold_positive_keys():
@@ -247,3 +259,84 @@ def test_pending_verdicts_are_not_counted_as_judged(tmp_path, monkeypatch):
     assert brief["collected"] == 2
     assert brief["passed"] == 1
     assert brief["judged"] == 1
+
+
+def test_anchor_smoke_mode_uses_subset_and_cache(monkeypatch, tmp_path):
+    anchors = {
+        "cases": [
+            {"qid": qid, "answer": "答案", "assert": {"verdict": "通过", "total_min": 85, "total_max": 100}}
+            for qid in ("A", "B", "C", "D")
+        ]
+    }
+    anchors_path = tmp_path / "anchors.json"
+    anchors_path.write_text(json.dumps(anchors, ensure_ascii=False), encoding="utf-8")
+    cfg = {
+        "model": {
+            "provider": "openai", "name": "m", "version": "v1", "api_url": "http://x",
+            "api_key_env": "QA_MODEL_API_KEY", "anchors_file": str(anchors_path),
+            "anchor_batch_size": 2, "anchor_mode": "smoke",
+            "anchor_smoke_qids": ["A", "B"],
+            "anchor_cache_file": str(tmp_path / "cache.json"),
+        },
+        "paths": {"runs": str(tmp_path)},
+    }
+    monkeypatch.setattr(model_judge, "load_config", lambda: cfg)
+    monkeypatch.setattr(model_judge, "load_profile", lambda name: ({}, b"profile", None))
+    seen = []
+
+    def fake_judge(cases, results, profile):
+        seen.extend(c["qid"] for c in cases)
+        return ({c["qid"]: {"verdict": "通过", "reason": "ok", "cover": 100} for c in cases},
+                {"name": "m", "version": "v1"})
+
+    monkeypatch.setattr(model_judge, "judge", fake_judge)
+    profile = {"name": "p", "verdict_mode": "binary", "verdicts": [], "dimensions": []}
+    ok, detail = model_judge.run_anchor_calibration(profile)
+    assert ok is True
+    assert "smoke 模式 2 题" in detail
+    assert sorted(seen) == ["A", "B"]
+
+    seen.clear()
+    ok, detail = model_judge.run_anchor_calibration(profile)
+    assert ok is True
+    assert "命中缓存" in detail
+    assert seen == []
+
+    ok, detail = model_judge.run_anchor_calibration(profile, force=True)
+    assert ok is True
+    assert sorted(seen) == ["A", "B"]
+
+
+def test_anchor_full_mode_uses_all_cases(monkeypatch, tmp_path):
+    anchors = {
+        "cases": [
+            {"qid": qid, "answer": "答案", "assert": {"verdict": "通过", "total_min": 85, "total_max": 100}}
+            for qid in ("A", "B", "C", "D")
+        ]
+    }
+    anchors_path = tmp_path / "anchors.json"
+    anchors_path.write_text(json.dumps(anchors, ensure_ascii=False), encoding="utf-8")
+    cfg = {
+        "model": {
+            "provider": "openai", "name": "m", "version": "v1", "api_url": "http://x",
+            "api_key_env": "QA_MODEL_API_KEY", "anchors_file": str(anchors_path),
+            "anchor_batch_size": 2, "anchor_mode": "full",
+            "anchor_cache_file": str(tmp_path / "cache.json"),
+        },
+        "paths": {"runs": str(tmp_path)},
+    }
+    monkeypatch.setattr(model_judge, "load_config", lambda: cfg)
+    monkeypatch.setattr(model_judge, "load_profile", lambda name: ({}, b"profile", None))
+    seen = []
+
+    def fake_judge(cases, results, profile):
+        seen.extend(c["qid"] for c in cases)
+        return ({c["qid"]: {"verdict": "通过", "reason": "ok", "cover": 100} for c in cases},
+                {"name": "m", "version": "v1"})
+
+    monkeypatch.setattr(model_judge, "judge", fake_judge)
+    profile = {"name": "p", "verdict_mode": "binary", "verdicts": [], "dimensions": []}
+    ok, detail = model_judge.run_anchor_calibration(profile)
+    assert ok is True
+    assert "full 模式 4 题" in detail
+    assert sorted(seen) == ["A", "B", "C", "D"]

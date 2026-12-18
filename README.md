@@ -851,7 +851,7 @@ SKD00000015：无法取到日期与状态 → 应判不通过
 CGRK99999：返回最接近的 CGRK09999 → 应判不通过
 ```
 
-模型判读前会先跑 `config/anchors.json`；校准不通过时任务停止，不进入正式判定。当前锚题集为 20 条 K3 实时取数高代表性锚题。
+模型判读前默认运行 smoke 锚题校准：`config/anchors.json` 中 7 条覆盖不同业务域的锚题，通过后按模型/profile/锚题指纹缓存，后续任务命中缓存直接跳过。full 模式可用 `QA_ANCHOR_MODE=full` 或 `model.anchor_mode=full` 启用，运行全部 20 条；`QA_ANCHOR_MODE=off` 可关闭。
 
 锚题按 `anchor_batch_size` 分批调用模型，默认每批 5 题；可通过 `QA_ANCHOR_BATCH_SIZE` 调整。
 

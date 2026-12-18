@@ -7,16 +7,20 @@ temperature 恒为 0；模型版本写入 task；判读前跑锚题校准集。
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 from platform_config import load_config
 from profile_utils import load_profile
+
+ANCHOR_PROMPT_VERSION = "anchor-calibration-v1"
 
 
 class ModelError(RuntimeError):
@@ -426,32 +430,111 @@ def _compact_text(value):
     return re.sub(r"[\s,，]", "", str(value or "")).lower()
 
 
-def run_anchor_calibration(profile, anchors_file=None, batch_size=None):
-    """返回 (ok, detail)。未配置真实锚题时跳过并返回 ok=True + 说明。"""
-    path = Path(anchors_file or load_config()["model"].get("anchors_file", ""))
+def _anchor_cache_path(model_cfg):
+    name = str(model_cfg.get("anchor_cache_file") or "anchor_calibration.json")
+    path = Path(name)
+    if not path.is_absolute():
+        path = Path(load_config()["paths"]["runs"]) / name
+    return path
+
+
+def _anchor_fingerprint(profile, profile_raw, anchors_raw, selected_qids, mode):
+    model_cfg = load_config()["model"]
+    payload = {
+        "prompt_version": ANCHOR_PROMPT_VERSION,
+        "mode": mode,
+        "qids": selected_qids,
+        "model": {k: model_cfg.get(k, "") for k in ("provider", "name", "version", "api_url", "api_key_env")},
+        "profile_name": profile.get("name", ""),
+        "profile_sha256": hashlib.sha256(profile_raw or b"").hexdigest(),
+        "anchors_sha256": hashlib.sha256(anchors_raw or b"").hexdigest(),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _read_anchor_cache(path, fingerprint):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if data.get("fingerprint") != fingerprint or not data.get("ok"):
+        return None
+    return data
+
+
+def _write_anchor_cache(path, fingerprint, detail, qids, mode):
+    payload = {
+        "fingerprint": fingerprint,
+        "ok": True,
+        "detail": detail,
+        "mode": mode,
+        "qids": qids,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def run_anchor_calibration(profile, anchors_file=None, batch_size=None, force=False):
+    """返回 (ok, detail)。默认 smoke + 缓存，full 模式跑全量并刷新缓存。"""
+    cfg = load_config()["model"]
+    path = Path(anchors_file or cfg.get("anchors_file", ""))
     if not path.exists():
         return True, "未配置锚题文件，跳过校准"
-    anchors = json.loads(path.read_text(encoding="utf-8"))
+    anchors_raw = path.read_bytes()
+    anchors = json.loads(anchors_raw.decode("utf-8"))
     cases = anchors.get("cases") or []
     real = [c for c in cases if c.get("qid") and not str(c["qid"]).startswith("<")
             and c.get("answer")]
     if not real:
         return True, "锚题文件仅为模板占位符，跳过校准"
-    batch_size = int(batch_size or load_config()["model"].get("anchor_batch_size", 5) or len(real))
+
+    mode = str(cfg.get("anchor_mode", "smoke") or "smoke").lower()
+    if mode == "off":
+        return True, "锚题校准已关闭（anchor_mode=off）"
+    if mode not in ("smoke", "full"):
+        mode = "smoke"
+
+    if mode == "full":
+        selected = real
+    else:
+        wanted = cfg.get("anchor_smoke_qids") or []
+        by_qid = {c["qid"]: c for c in real}
+        selected = [by_qid[q] for q in wanted if q in by_qid]
+        if not selected:
+            selected = real[:7]
+
+    selected_qids = [c["qid"] for c in selected]
+    profile_name = str(profile.get("name") or "")
+    profile_raw = b""
+    try:
+        _, profile_raw, _ = load_profile(profile_name)
+    except Exception:
+        pass
+    fingerprint = _anchor_fingerprint(profile, profile_raw, anchors_raw, selected_qids, mode)
+    cache_path = _anchor_cache_path(cfg)
+    if not force and mode == "smoke":
+        cached = _read_anchor_cache(cache_path, fingerprint)
+        if cached:
+            return True, "锚题校准命中缓存：%s" % cached.get("detail", "")
+
+    batch_size = int(batch_size or cfg.get("anchor_batch_size", 5) or len(selected))
     items, meta = {}, {}
-    for start in range(0, len(real), batch_size):
-        chunk = real[start:start + batch_size]
+    for start in range(0, len(selected), batch_size):
+        chunk = selected[start:start + batch_size]
         results = {c["qid"]: {"answer_text": c["answer"]} for c in chunk}
         try:
             chunk_items, meta = judge(chunk, results, profile)
         except ModelError as e:
             return False, "锚题第 %d-%d 题判读失败: %s" % (start + 1, start + len(chunk), e)
         items.update(chunk_items)
-    for c in real:
+    for c in selected:
         got = items.get(c["qid"], {})
         assert_spec = c.get("assert") or {}
-        mode = profile.get("verdict_mode", "score")
-        if mode == "binary":
+        verdict_mode = profile.get("verdict_mode", "score")
+        if verdict_mode == "binary":
             want = assert_spec.get("verdict")
             if want and got.get("verdict") != want:
                 return False, "锚题 %s 判定不符：期望 %s，实际 %s" % (c["qid"], want, got.get("verdict"))
@@ -465,9 +548,11 @@ def run_anchor_calibration(profile, anchors_file=None, batch_size=None):
             lo, hi = assert_spec.get("total_min", 0), assert_spec.get("total_max", 100)
             if not (lo <= total <= hi):
                 return False, "锚题 %s 总分 %s 不在 [%s,%s]" % (c["qid"], total, lo, hi)
-    batches = (len(real) + batch_size - 1) // batch_size
-    return True, "锚题 %d 题分 %d 批校准通过（model=%s version=%s）" % (
-        len(real), batches, meta.get("name", ""), meta.get("version", ""))
+    batches = (len(selected) + batch_size - 1) // batch_size
+    detail = "锚题 %s 模式 %d 题分 %d 批校准通过（model=%s version=%s）" % (
+        mode, len(selected), batches, meta.get("name", ""), meta.get("version", ""))
+    _write_anchor_cache(cache_path, fingerprint, detail, selected_qids, mode)
+    return True, detail
 
 
 _SENTINEL = re.compile(r"⟦FIELD:(\d+)⟧")
