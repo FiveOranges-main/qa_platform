@@ -1,13 +1,13 @@
-import { S } from './lib/state.js?v=6d85ffa1';
-import { go as coreGo, openTokenModal, closeTokenModal, saveApiToken, esc } from './lib/core.js?v=6d85ffa1';
-import { renderRows, tog, togAnswer, renderTaskDetail, refreshTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview, toggleManualReview } from './views/detail.js?v=6d85ffa1';
-import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, rerunTask, cancelTask, saveTaskCurl, saveTaskSettings, openCurlParse, closeCurlParse, openReview, closeReview, submitReview, clearSelection, toggleSelectAll, toggleTaskSelection, setTaskFilter, batchAction } from './views/tasks.js?v=6d85ffa1';
-import { renderReports, setReportTab, publishTaskReport, revokePublishedReport } from './views/reports.js?v=6d85ffa1';
-import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js?v=6d85ffa1';
-import { setWizardStep, setMode, uploadCasesFile, createTask } from './views/wizard.js?v=6d85ffa1';
-import { renderAuth, renderSystem, refreshSystem, loginUser, logoutUser, createUser, setUserRole, resetUserPassword, deleteUser } from './views/system.js?v=6d85ffa1';
-import { api } from './lib/core.js?v=6d85ffa1';
-import { loadPagerPrefs, savePagerPrefs } from './lib/pager.js?v=6d85ffa1';
+import { S } from './lib/state.js?v=b3166f9a';
+import { go as coreGo, openTokenModal, closeTokenModal, saveApiToken, esc } from './lib/core.js?v=b3166f9a';
+import { renderRows, tog, togAnswer, renderTaskDetail, refreshTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview, toggleManualReview } from './views/detail.js?v=b3166f9a';
+import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, rerunTask, cancelTask, saveTaskCurl, saveTaskSettings, openCurlParse, closeCurlParse, openReview, closeReview, submitReview, clearSelection, toggleSelectAll, toggleTaskSelection, setTaskFilter, batchAction } from './views/tasks.js?v=b3166f9a';
+import { renderReports, setReportTab, publishTaskReport, revokePublishedReport } from './views/reports.js?v=b3166f9a';
+import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js?v=b3166f9a';
+import { setWizardStep, setMode, uploadCasesFile, confirmCasesPreview, createTask } from './views/wizard.js?v=b3166f9a';
+import { renderAuth, renderSystem, refreshSystem, loginUser, logoutUser, createUser, setUserRole, resetUserPassword, deleteUser } from './views/system.js?v=b3166f9a';
+import { api } from './lib/core.js?v=b3166f9a';
+import { loadPagerPrefs, savePagerPrefs } from './lib/pager.js?v=b3166f9a';
 
 function applyPagerPrefs(){
   const p=loadPagerPrefs();
@@ -127,7 +127,7 @@ Object.assign(window,{
   clearSelection,toggleSelectAll,toggleTaskSelection,setTaskFilter,batchAction,
   renderTaskDetail,openTaskDetail,closeTaskDetail,
   renderManualReview,saveManualReview,toggleManualReview,
-  setWizardStep,setMode,uploadCasesFile,createTask,
+  setWizardStep,setMode,uploadCasesFile,confirmCasesPreview,createTask,
   openNewProf,openProf,editProf,closeProf,deleteProf,syncProfMode,saveProf,esc,
   loginUser,logoutUser,createUser,setUserRole,resetUserPassword,deleteUser
 });

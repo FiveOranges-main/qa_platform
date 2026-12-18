@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>QA Platform · 智能问数测试平台</title>
-<link rel="stylesheet" href="/prototype/assets/qa.css?v=6d85ffa1"></head><body>
+<link rel="stylesheet" href="/prototype/assets/qa.css?v=b3166f9a"></head><body>
 <div class="top">
   <div class="logo">Q</div><div class="brand">QA Platform</div><span class="tag">测试工作台</span>
   <div class="sp"></div>
@@ -278,7 +278,7 @@
       <h3>Step 1 · 测试用例</h3>
       <div class="form-grid">
         <div><label>任务名称</label><input id="ntTitle" placeholder="例如：CS-FAQ 冒烟测试"></div>
-        <div><label>测试用例集（上传 Excel .xlsx）</label><input id="ntCasesFile" type="file" accept=".xlsx" onchange="uploadCasesFile()"><div class="hint" id="ntCasesMsg">请选择 .xlsx 文件；平台自动识别题号、分类、测试问题和评判标准</div></div>
+        <div><label>测试用例集（上传 Excel .xlsx）</label><input id="ntCasesFile" type="file" accept=".xlsx" onchange="uploadCasesFile()"><div class="hint" id="ntCasesMsg">请选择 .xlsx 文件；平台自动识别题号、分类、测试问题和评判标准</div><button id="ntCasesConfirmBtn" class="btn ghost" style="display:none;margin-top:8px" onclick="confirmCasesPreview()">确认使用当前解析结果</button></div>
       </div>
       <div class="wizard-actions"><div class="sp"></div><button class="btn" onclick="setWizardStep(2)">下一步：被测入口</button></div>
     </div>
@@ -345,4 +345,4 @@
   <button data-v="profile"><span class="ic">◇</span>标准</button>
 </nav>
 <div id="toast" class="toast"></div>
-<script type="module" src="/prototype/assets/qa.js?v=6d85ffa1"></script></body></html>
+<script type="module" src="/prototype/assets/qa.js?v=b3166f9a"></script></body></html>

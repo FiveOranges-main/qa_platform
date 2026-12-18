@@ -410,23 +410,37 @@ def _judge_chunk(cases, results, profile, mode):
     return items
 
 
-def judge(cases, results, profile):
-    """返回 (judgements, meta)；支持分批与重试，判读口径不变。"""
+def judge(cases, results, profile, on_batch=None):
+    """返回 (judgements, meta)；支持分批、重试和逐批回调，判读口径不变。"""
     mode = profile.get("verdict_mode", "score")
     batch_size = int(load_config()["model"].get("judge_batch_size", 0) or 0)
+    total_batches = max(1, (len(cases) + batch_size - 1) // batch_size) if batch_size > 0 else 1
     if batch_size <= 0 or len(cases) <= batch_size:
-        return _judge_chunk(cases, results, profile, mode), model_meta()
+        items = _judge_chunk(cases, results, profile, mode)
+        meta = model_meta()
+        meta["judge_batches"] = total_batches
+        meta["judge_batch_size"] = batch_size
+        if on_batch:
+            on_batch(items, meta)
+        return items, meta
     all_items, errors = {}, []
     for start in range(0, len(cases), batch_size):
         chunk = cases[start:start + batch_size]
         try:
-            all_items.update(_judge_chunk(chunk, results, profile, mode))
+            batch_items = _judge_chunk(chunk, results, profile, mode)
         except ModelError as e:
             errors.append("第 %d-%d 题判读失败: %s" % (start + 1, start + len(chunk), e))
+            continue
+        all_items.update(batch_items)
+        meta = model_meta()
+        meta["judge_batches"] = total_batches
+        meta["judge_batch_size"] = batch_size
+        if on_batch:
+            on_batch(batch_items, meta)
     if errors and len(all_items) != len(cases):
         raise ModelError("；".join(errors))
     meta = model_meta()
-    meta["judge_batches"] = max(1, (len(cases) + batch_size - 1) // batch_size)
+    meta["judge_batches"] = total_batches
     meta["judge_batch_size"] = batch_size
     return all_items, meta
 

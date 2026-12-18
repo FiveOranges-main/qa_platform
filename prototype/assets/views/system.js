@@ -1,6 +1,6 @@
-import { S } from '../lib/state.js?v=6d85ffa1';
-import { api, esc, setBusy, toast, isAdmin, getSessionToken } from '../lib/core.js?v=6d85ffa1';
-import { renderPager } from '../lib/pager.js?v=6d85ffa1';
+import { S } from '../lib/state.js?v=b3166f9a';
+import { api, esc, setBusy, toast, isAdmin, getSessionToken } from '../lib/core.js?v=b3166f9a';
+import { renderPager } from '../lib/pager.js?v=b3166f9a';
 
 const ROLE_LABELS = {admin: '管理员', tester: '测试员', viewer: '只读用户'};
 

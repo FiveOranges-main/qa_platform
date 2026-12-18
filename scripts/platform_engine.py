@@ -971,12 +971,18 @@ def _score(task_id, rd, payload, profile):
         _write(rd / "task.json", task)
         if not ok and blocking:
             raise PipelineFail(detail)
+        def persist_batch(batch_items, batch_meta):
+            merge_judgements(results, batch_items, profile)
+            _write(rd / "results.json", results)
+            task = _read(rd / "task.json", {})
+            task["model"] = batch_meta
+            _write(rd / "task.json", task)
+            store.save_model_run(task_id, batch_meta)
+
         try:
-            items, meta = judge(cases, results, profile)
+            items, meta = judge(cases, results, profile, on_batch=persist_batch)
         except ModelError as e:
             raise PipelineManualReview("自动判读服务不可用，已保留采集结果，可人工判读：%s" % e)
-        merge_judgements(results, items, profile)
-        store.save_model_run(task_id, meta)
         task = _read(rd / "task.json", {})
         task["model"] = meta
         _write(rd / "task.json", task)

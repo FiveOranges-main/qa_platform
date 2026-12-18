@@ -1,5 +1,5 @@
-import { S } from '../lib/state.js?v=6d85ffa1';
-import { esc, val, numVal, checked, parseJson, api, setBusy, toast, stateLabel } from '../lib/core.js?v=6d85ffa1';
+import { S } from '../lib/state.js?v=b3166f9a';
+import { esc, val, numVal, checked, parseJson, api, setBusy, toast, stateLabel } from '../lib/core.js?v=b3166f9a';
 
 function buildPayload(exp){
   const payload={
@@ -29,21 +29,43 @@ async function uploadCasesFile(){
     let binary='';
     for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));
     const res=await api('/api/cases/import',{method:'POST',body:JSON.stringify({filename:file.name,content_base64:btoa(binary)})});
-    S.CASES_INLINE=res.cases||[];
-    S.CASES_SUMMARY=res.summary||{};
-    const cats=(S.CASES_SUMMARY.categories||[]).join(' / ');
+    S.CASES_PENDING=res.cases||[];
+    S.CASES_PENDING_SUMMARY=res.summary||{};
+    S.CASES_PENDING_PREVIEW=res.preview||{};
+    S.CASES_INLINE=[];
+    S.CASES_SUMMARY=null;
+    const pendingSummary=S.CASES_PENDING_SUMMARY;
+    const preview=S.CASES_PENDING_PREVIEW;
+    const cats=(pendingSummary.categories||[]).join(' / ');
     const critMap={expected:'正向标准',key_checks:'关键值',negative_criteria:'负例标准',gold_verdict:'人工金标',reference_reason:'判定依据'};
-    const cols=S.CASES_SUMMARY.criteria_columns||{};
+    const cols=pendingSummary.criteria_columns||{};
     const crit=Object.keys(cols).map(k=>(critMap[k]||k)+'（'+cols[k]+'）').join(' / ')||'未识别到表内评判标准';
-    msg.innerHTML='已解析 '+S.CASES_INLINE.length+' 条 · '+esc(file.name)+(cats?' · '+esc(cats):'')
+    const source=preview.parse_source==='ai'?'AI 辅助识别':'确定性识别';
+    const warnings=(preview.warnings||[]).length?'<br>提示：'+esc((preview.warnings||[]).join('；')):'';
+    msg.innerHTML='预览解析 '+S.CASES_PENDING.length+' 条 · '+esc(file.name)+(cats?' · '+esc(cats):'')
+      +'<br>识别方式：'+esc(source)+' · 表头行 '+(preview.header_row||pendingSummary.header_row||'—')
+      +' · 映射 '+Object.keys(preview.mapping||{}).length+' 列'
       +'<br>评判标准：'+esc(crit)
-      +' · 有标准 '+(S.CASES_SUMMARY.table_criteria_count||0)+' 条 / 无标准 '+(S.CASES_SUMMARY.no_criteria_count||0)+' 条';
+      +' · 有标准 '+(pendingSummary.table_criteria_count||0)+' 条 / 无标准 '+(pendingSummary.no_criteria_count||0)+' 条'+warnings
+      +'<br>请确认后再用于创建任务。';
+    const btn=document.getElementById('ntCasesConfirmBtn');if(btn)btn.style.display='inline-block';
     setMode(document.getElementById('seg-exp').classList.contains('on')?'exp':'run');
   }catch(e){
-    S.CASES_INLINE=[];S.CASES_SUMMARY=null;
+    S.CASES_INLINE=[];S.CASES_SUMMARY=null;S.CASES_PENDING=[];S.CASES_PENDING_SUMMARY=null;S.CASES_PENDING_PREVIEW=null;
     msg.textContent='解析失败：'+e.message;
+    const btn=document.getElementById('ntCasesConfirmBtn');if(btn)btn.style.display='none';
     setMode(document.getElementById('seg-exp').classList.contains('on')?'exp':'run');
   }
+}
+function confirmCasesPreview(){
+  const msg=document.getElementById('ntCasesMsg');
+  const btn=document.getElementById('ntCasesConfirmBtn');
+  if(!S.CASES_PENDING||!S.CASES_PENDING.length){if(msg)msg.textContent='没有可确认的解析结果';return}
+  S.CASES_INLINE=S.CASES_PENDING.slice();
+  S.CASES_SUMMARY=S.CASES_PENDING_SUMMARY||{};
+  if(msg)msg.textContent='已确认使用 '+S.CASES_INLINE.length+' 条用例。';
+  if(btn)btn.style.display='none';
+  setMode(document.getElementById('seg-exp').classList.contains('on')?'exp':'run');
 }
 function setWizardStep(n){
   document.querySelectorAll('.wizard-step').forEach(b=>{
@@ -124,4 +146,4 @@ async function createTask(){
   finally{S.CREATING=false;if(btn){btn.disabled=false;btn.textContent='创建任务'}}
 }
 
-export {buildPayload, clearCreateRequestId, createTask, getCreateRequestId, setMode, setWizardStep, uploadCasesFile};
+export {buildPayload, clearCreateRequestId, confirmCasesPreview, createTask, getCreateRequestId, setMode, setWizardStep, uploadCasesFile};

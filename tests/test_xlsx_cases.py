@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import zipfile
 
 import pytest
@@ -73,3 +74,129 @@ def test_parse_xlsx_cases_rejects_duplicate_qid():
     ])
     with pytest.raises(ValueError, match="用例编号重复"):
         parse_xlsx_cases(data)
+
+
+def test_parse_xlsx_preview_metadata():
+    data = _xlsx([
+        ["题号", "测试问题", "评判标准"],
+        ["Q1", "问题一", "标准一"],
+    ])
+    result = parse_xlsx_cases(data, "cases.xlsx", use_ai=False)
+    assert result["preview"]["parse_source"] == "deterministic"
+    assert result["preview"]["requires_confirm"] is True
+    assert result["preview"]["mapping"]["prompt"] == "B"
+
+
+def test_parse_xlsx_ai_mapping_only(monkeypatch):
+    import xlsx_cases
+
+    class FakeMJ:
+        @staticmethod
+        def call_chat(messages):
+            return json.dumps({
+                "header_row": 2,
+                "data_start_row": 3,
+                "mapping": {"qid": "A", "prompt": "B", "expected": "C"},
+                "ignored_columns": ["D"],
+                "confidence": 0.91,
+                "warnings": ["自定义表头"],
+            }, ensure_ascii=False)
+
+    monkeypatch.setattr(xlsx_cases, "_get_model_judge", lambda: FakeMJ)
+    data = _xlsx([
+        ["说明行", "", ""],
+        ["编号", "题目", "验收标准"],
+        ["Q1", "问题一", "标准一"],
+    ])
+    result = parse_xlsx_cases(data, "ai.xlsx")
+    assert result["preview"]["parse_source"] == "ai"
+    assert result["preview"]["mapping"]["prompt"] == "B"
+    assert result["cases"][0]["prompt"] == "问题一"
+    assert result["cases"][0]["expected"] == "标准一"
+
+
+def test_parse_xlsx_ai_rejects_invalid_mapping(monkeypatch):
+    import xlsx_cases
+
+    class FakeMJ:
+        @staticmethod
+        def call_chat(messages):
+            return json.dumps({
+                "header_row": 1,
+                "data_start_row": 2,
+                "mapping": {"qid": "A", "prompt": "Z"},
+                "confidence": 0.9,
+            }, ensure_ascii=False)
+
+    monkeypatch.setattr(xlsx_cases, "_get_model_judge", lambda: FakeMJ)
+    data = _xlsx([
+        ["编号", "题目", "验收标准"],
+        ["Q1", "问题一", "标准一"],
+    ])
+    with pytest.raises(ValueError, match="AI 映射的列不存在"):
+        parse_xlsx_cases(data, "bad-ai.xlsx")
+
+
+def test_parse_xlsx_low_confidence_uses_ai(monkeypatch):
+    import xlsx_cases
+
+    class FakeMJ:
+        @staticmethod
+        def call_chat(messages):
+            return json.dumps({
+                "header_row": 1,
+                "data_start_row": 2,
+                "mapping": {"qid": "A", "prompt": "B", "expected": "C"},
+                "confidence": 0.95,
+            }, ensure_ascii=False)
+
+    monkeypatch.setattr(xlsx_cases, "_get_model_judge", lambda: FakeMJ)
+    data = _xlsx([
+        ["题号备注", "测试问题备注", "评判标准备注"],
+        ["Q1", "问题一", "标准一"],
+    ])
+    result = parse_xlsx_cases(data, "low-confidence.xlsx")
+    assert result["preview"]["parse_source"] == "ai"
+    assert result["preview"]["confidence"] == 0.95
+    assert result["cases"][0]["prompt"] == "问题一"
+
+
+def test_parse_xlsx_low_confidence_invalid_ai_falls_back(monkeypatch):
+    import xlsx_cases
+
+    class FakeMJ:
+        @staticmethod
+        def call_chat(messages):
+            return json.dumps({
+                "header_row": 1,
+                "data_start_row": 2,
+                "mapping": {"qid": "A", "prompt": "B", "expected": "Z"},
+                "confidence": 0.95,
+            }, ensure_ascii=False)
+
+    monkeypatch.setattr(xlsx_cases, "_get_model_judge", lambda: FakeMJ)
+    data = _xlsx([
+        ["题号备注", "测试问题备注", "评判标准备注"],
+        ["Q1", "问题一", "标准一"],
+    ])
+    result = parse_xlsx_cases(data, "low-confidence-invalid-ai.xlsx")
+    assert result["preview"]["parse_source"] == "deterministic"
+    assert any("低置信度" in x for x in result["preview"]["warnings"])
+
+
+def test_parse_xlsx_low_confidence_ai_failure_falls_back(monkeypatch):
+    import xlsx_cases
+
+    class FakeMJ:
+        @staticmethod
+        def call_chat(messages):
+            raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr(xlsx_cases, "_get_model_judge", lambda: FakeMJ)
+    data = _xlsx([
+        ["题号备注", "测试问题备注", "评判标准备注"],
+        ["Q1", "问题一", "标准一"],
+    ])
+    result = parse_xlsx_cases(data, "fallback.xlsx")
+    assert result["preview"]["parse_source"] == "deterministic"
+    assert any("低置信度" in x for x in result["preview"]["warnings"])

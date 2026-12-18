@@ -403,7 +403,7 @@ def test_anchor_failure_warns_and_continues(monkeypatch, tmp_path):
     fake = types.ModuleType("model_judge")
     fake.ModelError = type("ModelError", (Exception,), {})
     fake.run_anchor_calibration = lambda profile: (False, "锚题失败")
-    fake.judge = lambda cases, results, profile: ({}, {"name": "m", "version": "v1"})
+    fake.judge = lambda cases, results, profile, on_batch=None: ({}, {"name": "m", "version": "v1"})
     fake.merge_judgements = lambda results, items, profile: None
     fake.model_meta = lambda: {"name": "m", "version": "v1"}
     monkeypatch.setitem(sys.modules, "model_judge", fake)
@@ -432,7 +432,7 @@ def test_anchor_failure_block_mode_raises(monkeypatch, tmp_path):
     fake = types.ModuleType("model_judge")
     fake.ModelError = type("ModelError", (Exception,), {})
     fake.run_anchor_calibration = lambda profile: (False, "锚题失败")
-    fake.judge = lambda cases, results, profile: ({}, {"name": "m", "version": "v1"})
+    fake.judge = lambda cases, results, profile, on_batch=None: ({}, {"name": "m", "version": "v1"})
     fake.merge_judgements = lambda results, items, profile: None
     fake.model_meta = lambda: {"name": "m", "version": "v1"}
     monkeypatch.setitem(sys.modules, "model_judge", fake)
@@ -501,3 +501,80 @@ def test_external_gold_keeps_original_negative_hit_behavior():
     }
     out = model_judge._arbitrate_table_criteria(cases, {"Q1": item}, profile)
     assert out["Q1"]["table_verdict"] == "fail"
+
+
+def test_judge_calls_on_batch_for_each_chunk(monkeypatch):
+    monkeypatch.setenv("QA_JUDGE_BATCH_SIZE", "2")
+    monkeypatch.setenv("QA_MODEL_RETRY_LIMIT", "0")
+    profile = {
+        "name": "retry-profile", "verdict_mode": "binary",
+        "principle": "按题面判断", "thresholds": {},
+        "verdicts": [{"key": "pass", "label": "通过"},
+                     {"key": "fail", "label": "不通过"},
+                     {"key": "missing", "label": "未采集"}],
+    }
+    cases = [{"qid": str(i), "prompt": "题", "expected": ""} for i in range(5)]
+    results = {str(i): {"answer_text": "回答"} for i in range(5)}
+    batches = []
+
+    def fake_chat(messages, temperature=0):
+        payload = json.loads(messages[1]["content"])
+        qids = [x["qid"] for x in payload["items"]]
+        return json.dumps({"items": [{"qid": q, "verdict": "通过", "reason": "符合预期"}
+                                      for q in qids]}, ensure_ascii=False)
+
+    monkeypatch.setattr(model_judge, "call_chat", fake_chat)
+    items, meta = model_judge.judge(
+        cases, results, profile, on_batch=lambda batch_items, batch_meta: batches.append(sorted(batch_items)))
+    assert len(items) == 5
+    assert batches == [["0", "1"], ["2", "3"], ["4"]]
+    assert meta["judge_batches"] == 3
+
+
+def test_score_persists_each_judge_batch(tmp_path, monkeypatch):
+    import platform_engine as engine
+
+    cases = [{"qid": q} for q in ("A", "B", "C", "D")]
+    (tmp_path / "cases.json").write_text(json.dumps(cases, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "results.json").write_text(json.dumps({}, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "progress.json").write_text(
+        json.dumps({q: {"answer": "答案"} for q in ("A", "B", "C", "D")}, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "task.json").write_text(json.dumps({"task_id": "t1", "profile": "p"}, ensure_ascii=False), encoding="utf-8")
+    writes = []
+
+    monkeypatch.setattr(engine.store, "event", lambda *a, **k: None)
+    monkeypatch.setattr(engine, "_ensure_active", lambda task_id: None)
+    monkeypatch.setattr(engine, "load_config", lambda: {"model": {"anchor_failure_policy": "warn"}})
+    monkeypatch.setattr(engine, "run_dir", lambda task_id: tmp_path)
+    monkeypatch.setattr(engine, "_read", lambda path, default=None: default if not Path(path).exists() else json.loads(Path(path).read_text(encoding="utf-8")))
+    monkeypatch.setattr(engine, "_write", lambda path, obj: (writes.append(Path(path).name), Path(path).write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8"))[1])
+    monkeypatch.setattr(engine.store, "save_model_run", lambda task_id, meta: None)
+    import types
+    fake = types.ModuleType("model_judge")
+    fake.ModelError = type("ModelError", (Exception,), {})
+    fake.run_anchor_calibration = lambda profile: (True, "cache")
+
+    def fake_judge(cases, results, profile, on_batch=None):
+        batches = [{"A": {"verdict": "通过"}, "B": {"verdict": "通过"}},
+                   {"C": {"verdict": "通过"}, "D": {"verdict": "通过"}}]
+        meta = {"name": "m", "version": "v1"}
+        for batch in batches:
+            if on_batch:
+                on_batch(batch, meta)
+        all_items = {}
+        for batch in batches:
+            all_items.update(batch)
+        return all_items, meta
+
+    fake.judge = fake_judge
+
+    def fake_merge(results, items, profile):
+        for qid, item in items.items():
+            results.setdefault(qid, {}).update(item)
+
+    fake.merge_judgements = fake_merge
+    fake.model_meta = lambda: {"name": "m", "version": "v1"}
+    monkeypatch.setitem(sys.modules, "model_judge", fake)
+
+    engine._score("t1", tmp_path, {"execution": {"auto_judge": True}}, {"verdict_mode": "binary"})
+    assert writes.count("results.json") >= 3

@@ -1,6 +1,6 @@
-import { S } from '../lib/state.js?v=6d85ffa1';
-import { esc, api, stateLabel, stateClass, statusBanner, setBusy, toast, go, verdictClass } from '../lib/core.js?v=6d85ffa1';
-import { taskDrawerActions } from './tasks.js?v=6d85ffa1';
+import { S } from '../lib/state.js?v=b3166f9a';
+import { esc, api, stateLabel, stateClass, statusBanner, setBusy, toast, go, verdictClass } from '../lib/core.js?v=b3166f9a';
+import { taskDrawerActions } from './tasks.js?v=b3166f9a';
 
 const PHASES=[
   {key:'created', label:'创建', states:['CREATED']},

@@ -371,7 +371,7 @@ bash ${DEPLOY_DIR:-/data/qa_platform}/scripts/deploy.sh "$WEB_IMAGE" "$API_IMAGE
 
 ### 5.0 测试用例集：上传 Excel
 
-前端“测试用例集”已改为上传 `.xlsx` 文件。选择文件后自动调用：
+前端“测试用例集”已改为上传 `.xlsx` 文件。平台先做确定性解析；表头无法识别时，AI 只识别表结构并返回列映射，平台校验后按映射读取单元格。上传后先显示预览，用户点击“确认使用当前解析结果”后才写入用例集。选择文件后自动调用：
 
 ```text
 POST /api/cases/import
