@@ -340,3 +340,164 @@ def test_anchor_full_mode_uses_all_cases(monkeypatch, tmp_path):
     assert ok is True
     assert "full 模式 4 题" in detail
     assert sorted(seen) == ["A", "B", "C", "D"]
+
+
+def test_gold_verdict_overrides_contradictory_negative_hit(monkeypatch):
+    cases = [{
+        "qid": "Q1",
+        "expected": "关键值",
+        "negative_criteria": "错误模式",
+        "_gold_verdict": "通过",
+        "assert": {"verdict": "通过", "total_min": 85, "total_max": 100},
+    }]
+    profile = {
+        "name": "score-profile", "verdict_mode": "score",
+        "principle": "按表内标准判读",
+        "thresholds": {"pass": 85, "conditional": 70},
+        "dimensions": [
+            {"key": "cover", "max": 45}, {"key": "fact", "max": 25},
+            {"key": "view", "max": 20}, {"key": "comp", "max": 10},
+            {"key": "extra", "max": 0, "min": -10},
+        ],
+    }
+    item = {
+        "qid": "Q1",
+        "table_verdict": "pass",
+        "why": "未命中负例",
+        "cover": 45, "fact": 25, "view": 20, "comp": 10, "extra": 0,
+        "criteria_checks": [
+            {"source": "expected", "criterion": "关键值", "result": "hit", "evidence": "命中"},
+            {"source": "negative_criteria", "criterion": "错误模式", "result": "hit", "evidence": "矛盾标记"},
+        ],
+    }
+    out = model_judge._arbitrate_table_criteria(cases, {"Q1": item}, profile)
+    total = sum(out["Q1"].get(k, 0) for k in ("cover", "fact", "view", "comp", "extra"))
+    assert total >= 85
+    assert out["Q1"]["table_verdict"] == "pass"
+
+
+def test_gold_verdict_is_not_sent_to_model():
+    payload = model_judge._user_payload(
+        [{"qid": "Q1", "prompt": "题", "_gold_verdict": "通过"}],
+        {"Q1": {"answer_text": "答案"}},
+        {"name": "p"},
+    )
+    assert "_gold_verdict" not in payload
+
+
+def test_anchor_failure_warns_and_continues(monkeypatch, tmp_path):
+    import platform_engine as engine
+
+    (tmp_path / "cases.json").write_text(json.dumps([{"qid": "Q1"}], ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "results.json").write_text(json.dumps({}, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "progress.json").write_text(json.dumps({"Q1": {"answer": "答案"}}, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "task.json").write_text(json.dumps({"task_id": "t1", "profile": "p"}, ensure_ascii=False), encoding="utf-8")
+
+    events = []
+    monkeypatch.setattr(engine.store, "event", lambda *a, **k: events.append(a))
+    monkeypatch.setattr(engine, "_ensure_active", lambda task_id: None)
+    monkeypatch.setattr(engine, "load_config", lambda: {"model": {"anchor_failure_policy": "warn"}})
+    monkeypatch.setattr(engine, "_read", lambda path, default=None: default if not Path(path).exists() else json.loads(Path(path).read_text(encoding="utf-8")))
+    monkeypatch.setattr(engine, "_write", lambda path, obj: Path(path).write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8"))
+    import types
+    fake = types.ModuleType("model_judge")
+    fake.ModelError = type("ModelError", (Exception,), {})
+    fake.run_anchor_calibration = lambda profile: (False, "锚题失败")
+    fake.judge = lambda cases, results, profile: ({}, {"name": "m", "version": "v1"})
+    fake.merge_judgements = lambda results, items, profile: None
+    fake.model_meta = lambda: {"name": "m", "version": "v1"}
+    monkeypatch.setitem(sys.modules, "model_judge", fake)
+
+    engine._score("t1", tmp_path, {"execution": {"auto_judge": True}}, {"verdict_mode": "binary"})
+    task = json.loads((tmp_path / "task.json").read_text(encoding="utf-8"))
+    assert task["anchor_calibration"]["ok"] is False
+    assert task["anchor_calibration"]["blocking"] is False
+    assert any("anchor_calibration" in str(e) for e in events)
+
+
+def test_anchor_failure_block_mode_raises(monkeypatch, tmp_path):
+    import platform_engine as engine
+
+    (tmp_path / "cases.json").write_text(json.dumps([{"qid": "Q1"}], ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "results.json").write_text(json.dumps({}, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "progress.json").write_text(json.dumps({"Q1": {"answer": "答案"}}, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "task.json").write_text(json.dumps({"task_id": "t1", "profile": "p"}, ensure_ascii=False), encoding="utf-8")
+
+    monkeypatch.setattr(engine.store, "event", lambda *a, **k: None)
+    monkeypatch.setattr(engine, "_ensure_active", lambda task_id: None)
+    monkeypatch.setattr(engine, "load_config", lambda: {"model": {"anchor_failure_policy": "block"}})
+    monkeypatch.setattr(engine, "_read", lambda path, default=None: default if not Path(path).exists() else json.loads(Path(path).read_text(encoding="utf-8")))
+    monkeypatch.setattr(engine, "_write", lambda path, obj: Path(path).write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8"))
+    import types
+    fake = types.ModuleType("model_judge")
+    fake.ModelError = type("ModelError", (Exception,), {})
+    fake.run_anchor_calibration = lambda profile: (False, "锚题失败")
+    fake.judge = lambda cases, results, profile: ({}, {"name": "m", "version": "v1"})
+    fake.merge_judgements = lambda results, items, profile: None
+    fake.model_meta = lambda: {"name": "m", "version": "v1"}
+    monkeypatch.setitem(sys.modules, "model_judge", fake)
+
+    try:
+        engine._score("t1", tmp_path, {"execution": {"auto_judge": True}}, {"verdict_mode": "binary"})
+    except engine.PipelineFail as e:
+        assert "锚题失败" in str(e)
+    else:
+        raise AssertionError("expected PipelineFail")
+
+
+def test_internal_gold_does_not_override_explicit_fail():
+    cases = [{
+        "qid": "Q1", "expected": "关键值", "negative_criteria": "错误模式",
+        "_gold_verdict": "通过",
+        "assert": {"verdict": "通过", "total_min": 85, "total_max": 100},
+    }]
+    profile = {
+        "name": "score-profile", "verdict_mode": "score",
+        "principle": "按表内标准判读",
+        "thresholds": {"pass": 85, "conditional": 70},
+        "dimensions": [
+            {"key": "cover", "max": 45}, {"key": "fact", "max": 25},
+            {"key": "view", "max": 20}, {"key": "comp", "max": 10},
+            {"key": "extra", "max": 0, "min": -10},
+        ],
+    }
+    item = {
+        "qid": "Q1", "table_verdict": "fail", "why": "负例命中",
+        "cover": 20, "fact": 10, "view": 20, "comp": 10, "extra": 0,
+        "criteria_checks": [
+            {"source": "expected", "criterion": "关键值", "result": "miss", "evidence": "缺关键值"},
+            {"source": "negative_criteria", "criterion": "错误模式", "result": "hit", "evidence": "出现错误"},
+        ],
+    }
+    out = model_judge._arbitrate_table_criteria(cases, {"Q1": item}, profile)
+    total = sum(out["Q1"].get(k, 0) for k in ("cover", "fact", "view", "comp", "extra"))
+    assert total < 85
+    assert out["Q1"]["table_verdict"] == "fail"
+
+
+def test_external_gold_keeps_original_negative_hit_behavior():
+    cases = [{
+        "qid": "Q1", "expected": "关键值", "negative_criteria": "错误模式",
+        "gold_verdict": "通过",
+        "assert": {"verdict": "通过", "total_min": 85, "total_max": 100},
+    }]
+    profile = {
+        "name": "score-profile", "verdict_mode": "score",
+        "principle": "按表内标准判读",
+        "thresholds": {"pass": 85, "conditional": 70},
+        "dimensions": [
+            {"key": "cover", "max": 45}, {"key": "fact", "max": 25},
+            {"key": "view", "max": 20}, {"key": "comp", "max": 10},
+            {"key": "extra", "max": 0, "min": -10},
+        ],
+    }
+    item = {
+        "qid": "Q1", "table_verdict": "pass", "why": "未命中负例",
+        "cover": 45, "fact": 25, "view": 20, "comp": 10, "extra": 0,
+        "criteria_checks": [
+            {"source": "expected", "criterion": "关键值", "result": "hit", "evidence": "命中"},
+            {"source": "negative_criteria", "criterion": "错误模式", "result": "hit", "evidence": "矛盾标记"},
+        ],
+    }
+    out = model_judge._arbitrate_table_criteria(cases, {"Q1": item}, profile)
+    assert out["Q1"]["table_verdict"] == "fail"

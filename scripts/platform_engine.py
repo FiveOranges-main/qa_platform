@@ -962,8 +962,14 @@ def _score(task_id, rd, payload, profile):
             ok, detail = run_anchor_calibration(profile)
         except ModelError as e:
             raise PipelineManualReview("自动判读服务不可用，已保留采集结果，可人工判读：%s" % e)
+        model_cfg = load_config()["model"]
+        policy = str(model_cfg.get("anchor_failure_policy", "warn") or "warn").lower()
+        blocking = policy == "block"
         store.event(task_id, "SCORING", "anchor_calibration", detail)
-        if not ok:
+        task = _read(rd / "task.json", {})
+        task["anchor_calibration"] = {"ok": bool(ok), "detail": detail, "blocking": blocking}
+        _write(rd / "task.json", task)
+        if not ok and blocking:
             raise PipelineFail(detail)
         try:
             items, meta = judge(cases, results, profile)

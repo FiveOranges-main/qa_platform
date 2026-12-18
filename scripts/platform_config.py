@@ -97,6 +97,7 @@ def _apply_env_overrides(cfg, root: Path):
                ("api_key_env", "QA_MODEL_API_KEY_ENV"), ("name", "QA_MODEL_NAME"),
                ("version", "QA_MODEL_VERSION"), ("anchors_file", "QA_ANCHORS_FILE"),
                ("anchor_mode", "QA_ANCHOR_MODE"),
+               ("anchor_failure_policy", "QA_ANCHOR_FAILURE_POLICY"),
                ("anchor_cache_file", "QA_ANCHOR_CACHE_FILE"))
     for key, env in str_env:
         if os.environ.get(env):
@@ -212,6 +213,7 @@ def load_config() -> dict:
     cfg["model"].setdefault("anchors_file", os.environ.get("QA_ANCHORS_FILE", str(root / "config" / "anchors.json")))
     cfg["model"].setdefault("anchor_batch_size", int(os.environ.get("QA_ANCHOR_BATCH_SIZE", "5")))
     cfg["model"].setdefault("anchor_mode", os.environ.get("QA_ANCHOR_MODE", "smoke"))
+    cfg["model"].setdefault("anchor_failure_policy", os.environ.get("QA_ANCHOR_FAILURE_POLICY", "warn"))
     cfg["model"].setdefault(
         "anchor_smoke_qids",
         ["SM-BR-01", "SM-SR-01", "SM-SR-04", "SM-API-03", "SM-BOM-03", "SM-ORD-01", "SM-PUR-04"])

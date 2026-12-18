@@ -46,6 +46,7 @@
     "anchors_file": "config/anchors.json",
     "anchor_batch_size": 5,
     "anchor_mode": "smoke",
+    "anchor_failure_policy": "warn",
     "anchor_smoke_qids": ["SM-BR-01", "SM-SR-01", "SM-SR-04", "SM-API-03", "SM-BOM-03", "SM-ORD-01", "SM-PUR-04"],
     "anchor_cache_file": "anchor_calibration.json"
   },

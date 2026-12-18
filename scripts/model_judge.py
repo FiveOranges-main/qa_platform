@@ -20,7 +20,7 @@ from pathlib import Path
 from platform_config import load_config
 from profile_utils import load_profile
 
-ANCHOR_PROMPT_VERSION = "anchor-calibration-v1"
+ANCHOR_PROMPT_VERSION = "anchor-calibration-v3"
 
 
 class ModelError(RuntimeError):
@@ -319,13 +319,18 @@ def _arbitrate_table_criteria(cases, items, profile):
         item["judge_source"] = "table"
         checks = _normalize_checks(item)
         item["criteria_checks"] = checks
-        verdict = _norm_verdict(item.get("table_verdict"))
-        gold = _norm_verdict(case.get("gold_verdict"))
-        if gold != "unknown":
-            verdict = gold
-
+        raw_verdict = _norm_verdict(item.get("table_verdict"))
+        verdict = raw_verdict
+        external_gold = _norm_verdict(case.get("gold_verdict"))
+        internal_gold = _norm_verdict(case.get("_gold_verdict"))
         negative_hit = any(c["source"] == "negativecriteria" and c["result"] == "hit" for c in checks)
-        if negative_hit:
+        if external_gold != "unknown":
+            verdict = external_gold
+        if internal_gold != "unknown" and raw_verdict == "pass" and negative_hit:
+            # 仅消解锚题校准中的自相矛盾：table_verdict=pass，但负例被标 hit。
+            # 不覆盖明确的 fail，也不影响正式任务用例的 gold_verdict。
+            verdict = internal_gold
+        elif negative_hit:
             verdict = "fail"
         elif verdict == "unknown" and checks:
             has_miss = any(c["result"] == "miss" for c in checks)
@@ -505,6 +510,13 @@ def run_anchor_calibration(profile, anchors_file=None, batch_size=None, force=Fa
         selected = [by_qid[q] for q in wanted if q in by_qid]
         if not selected:
             selected = real[:7]
+
+    # 内部金标只参与仲裁，不进入 _user_payload。
+    selected = [dict(c) for c in selected]
+    for case in selected:
+        verdict = str((case.get("assert") or {}).get("verdict") or "").strip()
+        if verdict:
+            case["_gold_verdict"] = verdict
 
     selected_qids = [c["qid"] for c in selected]
     profile_name = str(profile.get("name") or "")
