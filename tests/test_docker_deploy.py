@@ -91,3 +91,19 @@ def test_gitignore_excludes_deploy_secrets():
     text = (ROOT / ".gitignore").read_text(encoding="utf-8")
     assert ".env" in text
     assert "data/" in text
+
+
+def test_entrypoint_syncs_versioned_config():
+    text = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    assert "/app/defaults/config" in text
+    assert "/app/defaults/profiles" in text
+    for marker in (
+        "anchors.json",
+        "anchors.full.json",
+        "platform.example.json",
+        "index.json",
+        "ontoqa-smoke-binary-v2.json",
+        "rm -f /app/profiles/ontoqa-smoke-binary.json",
+        "cp -f",
+    ):
+        assert marker in text
