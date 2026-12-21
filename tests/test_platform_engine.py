@@ -209,3 +209,47 @@ def test_resume_from_expanding_returns_to_validation(tmp_path, monkeypatch):
     assert result["state"] == "VALIDATING"
     assert enqueued == [task_id]
     store.purge_task(task_id)
+
+
+def test_expand_uses_source_base_url(monkeypatch, tmp_path):
+    import platform_engine as engine
+
+    curl = tmp_path / "source_curl.txt"
+    curl.write_text("curl --url 'http://jindie.smshj.com:8081/k3cloud/api' -H 'Cookie: a=b'", encoding="utf-8")
+    adapter = tmp_path / "adapter.json"
+    adapter.write_text(json.dumps({
+        "base_url": "https://placeholder.example.com", "api_path": "/api",
+        "objects": {"SAL_SaleOrder": {"form_id": "SAL_SaleOrder", "fields": ["FBillNo"],
+                                      "filter_field": "FBillNo"}}
+    }, ensure_ascii=False), encoding="utf-8")
+    rd = tmp_path
+    (rd / "cases.json").write_text(json.dumps([{"qid": "Q1", "prompt": "题"}], ensure_ascii=False), encoding="utf-8")
+    (rd / "data.json").write_text(json.dumps({"rows": []}, ensure_ascii=False), encoding="utf-8")
+    (rd / "manifest.json").write_text(json.dumps({"verdict": "通过", "warnings": []}, ensure_ascii=False), encoding="utf-8")
+
+    calls = []
+
+    class FakeProc:
+        returncode = 0
+
+    def fake_script(name, args, env=None, task_id=None, label=""):
+        calls.append((label, list(args)))
+        return FakeProc()
+
+    payload = {
+        "source": {"curl_file": str(curl), "adapter": str(adapter), "object": "SAL_SaleOrder",
+                   "cookie_env": "K3_COOKIE"},
+        "expansion": {"filter_field_confirmed": True, "require_review": False, "templates": []},
+    }
+    monkeypatch.setattr(engine, "_ensure_active", lambda task_id: None)
+    monkeypatch.setattr(engine, "_state", lambda task_id, state, **kwargs: None)
+    monkeypatch.setattr(engine, "_script", fake_script)
+    templates = tmp_path / "templates.json"
+    templates.write_text(json.dumps({"templates": [{"id": "t", "fields": ["FBillNo"]}]}, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(engine, "adapter_config", lambda ref: str(templates) if ref == "templates.example.json" else str(adapter))
+    monkeypatch.setattr(engine.credential_store, "env_for", lambda env, cid: {})
+
+    engine._expand("t1", rd, payload, {"verdict_mode": "binary", "name": "p"})
+    fetch_args = next(args for label, args in calls if label == "fetch")
+    assert "--base-url" in fetch_args
+    assert fetch_args[fetch_args.index("--base-url") + 1] == "http://jindie.smshj.com:8081"

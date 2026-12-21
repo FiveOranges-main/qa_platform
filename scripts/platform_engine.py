@@ -253,7 +253,8 @@ def _script(name, args, env=None, task_id=None, label=""):
             stale = True
     status = "cancelled" if cancelled else "done"
     store.finish_process(p.pid, p.returncode, status)
-    tail = (stdout or stderr)[-2000:]
+    tail = (("STDOUT:\n" + stdout if stdout else "") +
+            ("\nSTDERR:\n" + stderr if stderr else "")).strip()[-2000:]
     store.event(task_id or "-", "", "script_end", "%s exit=%s status=%s %s" % (label, p.returncode, status, tail))
     if cancelled:
         raise PipelineCancelled(task_id or "")
@@ -856,10 +857,12 @@ def _expand(task_id, rd, payload, profile):
         obj = next(iter(objects), None)
     if not obj:
         raise PipelineFail("adapter 未声明 object")
+    source_base_url = ""
     if source.get("curl_file"):
         parsed_source = extract_credentials(Path(source["curl_file"]).read_text(encoding="utf-8"))
+        source_base_url = str(parsed_source.get("base_url") or "")
         _write(rd / "source_request.json", {
-            "base_url": parsed_source.get("base_url", ""),
+            "base_url": source_base_url,
             "assistant_ref": parsed_source.get("assistant_ref", ""),
             "cookie_names": sorted((parsed_source.get("cookies") or {}).keys()),
             "block_count": parsed_source.get("block_count", 0),
@@ -868,6 +871,8 @@ def _expand(task_id, rd, payload, profile):
         })
     fetch_args = ["--adapter", adapter, "--object", obj, "--out", rd / "data.json",
                   "--filter", source.get("filter", "")]
+    if source_base_url:
+        fetch_args += ["--base-url", source_base_url]
     if expansion.get("filter_field_confirmed"):
         fetch_args.append("--filter-confirmed")
     if source.get("cap"):

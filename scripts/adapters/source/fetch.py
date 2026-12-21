@@ -69,9 +69,12 @@ def main():
     parser.add_argument("--filter-confirmed", action="store_true")
     parser.add_argument("--out", required=True)
     parser.add_argument("--cap", type=int, default=0)
+    parser.add_argument("--base-url", default="")
     args = parser.parse_args()
 
     adapter = load_adapter(args.adapter)
+    if args.base_url:
+        adapter["base_url"] = args.base_url
     obj = (adapter.get("objects") or {}).get(args.object)
     if not obj:
         print("!! 无对象 %s" % args.object)

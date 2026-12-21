@@ -108,3 +108,30 @@ def test_builtin_collector_runs_http_sse_without_skill(tmp_path, monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_fetch_supports_base_url_override(tmp_path):
+    import importlib.util
+    from pathlib import Path
+
+    path = ROOT / "scripts" / "adapters" / "source" / "fetch.py"
+    spec = importlib.util.spec_from_file_location("fetch_adapter_probe", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    adapter = {"base_url": "https://placeholder.example.com", "api_path": "/api", "objects": {"SAL_SaleOrder": {"form_id": "SAL_SaleOrder", "fields": ["FBillNo"], "filter_field": "FBillNo"}}}
+    mod.load_adapter = lambda _: adapter
+    captured = {}
+
+    def fake_http(method, url, headers, body=None, timeout=60):
+        captured["url"] = url
+        return 200, {}, "[]"
+
+    mod.http = fake_http
+    mod.make_headers = lambda a: {}
+    mod.session_ok = lambda a, h, b: (True, "ok")
+    out = tmp_path / "data.json"
+    sys.argv = ["fetch.py", "--adapter", "x", "--object", "SAL_SaleOrder",
+                "--out", str(out), "--filter-confirmed", "--base-url", "http://real.example.com:8081"]
+    mod.main()
+    assert captured["url"] == "http://real.example.com:8081/api"
