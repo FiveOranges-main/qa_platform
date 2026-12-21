@@ -137,3 +137,75 @@ def test_delete_profile_blocked_when_used():
     store.purge_task(task_id)
     result = engine.delete_profile(PROFILE_NAME)
     assert result["deleted"] is True
+
+
+def test_confirm_filter_does_not_skip_expansion(tmp_path, monkeypatch):
+    import platform_engine as engine
+
+    task_id = "confirm-filter-selftest"
+    payload = {
+        "title": "确认过滤字段",
+        "profile": "ontoqa-smoke-binary-v2",
+        "mode": "expand_and_run",
+        "expansion": {"target_count": 5, "filter_field_confirmed": False, "require_review": True},
+    }
+    store.purge_task(task_id)
+    store.save_task(task_id, "WAIT_CONFIRM", payload=payload, mode="expand_and_run",
+                    profile="ontoqa-smoke-binary-v2", target="cs-faq")
+    enqueued = []
+    monkeypatch.setattr(engine, "_enqueue", lambda tid: enqueued.append(tid))
+
+    result = engine.confirm_task(task_id, {"filter_field_confirmed": True})
+    row = store.get_task(task_id)
+    assert result["state"] == "VALIDATING"
+    assert row["payload"]["expansion"]["filter_field_confirmed"] is True
+    assert row["payload"]["rerun_skip_expand"] is False
+    assert task_id in enqueued
+    store.purge_task(task_id)
+
+
+def test_rerun_unexpanded_task_keeps_expansion(tmp_path, monkeypatch):
+    import platform_engine as engine
+
+    task_id = "rerun-expand-selftest"
+    payload = {
+        "title": "未拓展任务重跑",
+        "profile": "ontoqa-smoke-binary-v2",
+        "mode": "expand_and_run",
+        "expansion": {"target_count": 5, "filter_field_confirmed": False, "require_review": True},
+    }
+    store.purge_task(task_id)
+    store.save_task(task_id, "PAUSED", payload=payload, mode="expand_and_run",
+                    profile="ontoqa-smoke-binary-v2", target="cs-faq")
+    enqueued = []
+    monkeypatch.setattr(engine, "_enqueue", lambda tid: enqueued.append(tid))
+
+    result = engine.rerun_task(task_id)
+    row = store.get_task(task_id)
+    assert result["state"] == "CREATED"
+    assert row["payload"]["rerun_skip_expand"] is False
+    assert row["payload"]["expansion"]["filter_field_confirmed"] is False
+    assert task_id in enqueued
+    store.purge_task(task_id)
+
+
+def test_resume_from_expanding_returns_to_validation(tmp_path, monkeypatch):
+    import platform_engine as engine
+
+    task_id = "resume-expand-selftest"
+    payload = {
+        "title": "拓展中恢复",
+        "profile": "ontoqa-smoke-binary-v2",
+        "mode": "expand_and_run",
+        "expansion": {"target_count": 5, "filter_field_confirmed": True, "require_review": True},
+    }
+    store.purge_task(task_id)
+    store.save_task(task_id, "PAUSED", payload=payload, mode="expand_and_run",
+                    profile="ontoqa-smoke-binary-v2", target="cs-faq", stage="EXPANDING")
+    enqueued = []
+    monkeypatch.setattr(engine, "_enqueue", lambda tid: enqueued.append(tid))
+
+    result = engine.resume_task(task_id)
+    assert result["state"] == "VALIDATING"
+    assert enqueued == [task_id]
+    store.purge_task(task_id)

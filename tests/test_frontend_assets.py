@@ -176,3 +176,10 @@ def test_curl_parse_distinguishes_source_from_target():
     assert "未识别到 assistantRef" in text
     assert "未识别到 CSRF" in text
     assert "isSource?r.request_method:r.message_method" in text
+
+
+def test_wait_confirm_buttons_distinguish_stages():
+    text = (ROOT / "prototype" / "assets" / "views" / "tasks.js").read_text(encoding="utf-8")
+    assert "confirm_stage==='review'" in text
+    assert "审核并提交拓展用例" in text
+    assert "确认过滤字段并开始拓展" in text

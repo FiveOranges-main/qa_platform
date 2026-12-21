@@ -247,6 +247,10 @@ def _script(name, args, env=None, task_id=None, label=""):
     for t in threads:
         t.join(timeout=2)
     stdout, stderr = "".join(out), "".join(err)
+    if not stale and generation is not None and task_id:
+        row = store.get_task(task_id)
+        if row and int(row.get("generation") or 0) != generation:
+            stale = True
     status = "cancelled" if cancelled else "done"
     store.finish_process(p.pid, p.returncode, status)
     tail = (stdout or stderr)[-2000:]
@@ -540,11 +544,16 @@ def confirm_task(task_id, confirm):
         task["case_count"] = len(_read(rd / "cases.json", []))
         _write(rd / "task.json", task)
         store.event(task_id, "WAIT_CONFIRM", "review_applied", "approved=%d rejected=%d" % (len(approved), len(rejected)))
-    # 确认后跳过重复拓展：审核候选已经合并进 cases.json。
-    expansion["filter_field_confirmed"] = True
-    expansion["require_review"] = False
-    payload["rerun_skip_expand"] = True
-    payload["pending_review"] = False
+        # 候选已审核并合并，后续重跑不再重复拓展。
+        expansion["require_review"] = False
+        payload["rerun_skip_expand"] = True
+        payload["pending_review"] = False
+    else:
+        # 第一道确认：只确认取数过滤字段，拓展还没执行，不能跳过 _expand()。
+        expansion["filter_field_confirmed"] = True
+        payload["rerun_skip_expand"] = False
+        payload["pending_review"] = False
+        store.event(task_id, "WAIT_CONFIRM", "filter_confirmed", "过滤字段已确认，进入取数拓展")
     store.save_task(task_id, "VALIDATING", payload=payload, error="")
     _enqueue(task_id)
     return {"task_id": task_id, "state": "VALIDATING"}
@@ -556,8 +565,26 @@ def resume_task(task_id):
         raise KeyError(task_id)
     if row["state"] not in ("PAUSED", "CANCELLED", "FAILED"):
         return {"task_id": task_id, "state": row["state"], "message": "当前状态无需续跑"}
-    store.save_task(task_id, "COLLECTING", error="", retry_after=None, watchdog_retries=0)
-    store.update_task_fields(task_id, {"retry_after": None})
+    payload = row["payload"] or {}
+    stage = str(row.get("stage") or "")
+    expansion = payload.get("expansion") or {}
+    need_expand = (
+        payload.get("mode") == "expand_and_run"
+        and not payload.get("rerun_skip_expand")
+        and (stage in ("CREATED", "VALIDATING", "EXPANDING", "WAIT_CONFIRM")
+             or not expansion.get("filter_field_confirmed"))
+    )
+    if need_expand:
+        state = "WAIT_CONFIRM" if not expansion.get("filter_field_confirmed") else "VALIDATING"
+        store.save_task(task_id, state, error="", retry_after=None, watchdog_retries=0, stage=state)
+        store.update_task_fields(task_id, {"retry_after": None, "stage": state})
+        store.event(task_id, state, "resume", "从拓展阶段恢复")
+        if state == "VALIDATING":
+            _enqueue(task_id)
+        return {"task_id": task_id, "state": state}
+    store.save_task(task_id, "COLLECTING", error="", retry_after=None,
+                    watchdog_retries=0, stage="collecting")
+    store.update_task_fields(task_id, {"retry_after": None, "stage": "collecting"})
     store.event(task_id, "COLLECTING", "resume", "使用 --failed 只补未完成题")
     _enqueue(task_id)
     return {"task_id": task_id, "state": "COLLECTING"}
@@ -616,7 +643,20 @@ def rerun_task(task_id):
         except OSError:
             pass
     payload = row["payload"] or {}
-    payload["rerun_skip_expand"] = True
+    expansion = payload.get("expansion") or {}
+    # 用文件痕迹判断，不信任可能被旧版本错误写入的 rerun_skip_expand。
+    expanded = payload.get("mode") != "expand_and_run" or (rd / "cases_original.json").exists()
+    payload["rerun_skip_expand"] = expanded
+    if not expanded:
+        expansion["filter_field_confirmed"] = False
+        expansion["require_review"] = True
+        payload["expansion"] = expansion
+        for name in ("cases_candidate.json", "review_queue.json", "cases_original.json",
+                     "expansion_diff.json", "data.json", "manifest.json"):
+            try:
+                (rd / name).unlink(missing_ok=True)
+            except OSError:
+                pass
     store.save_task(task_id, "CREATED", payload=payload, error="",
                     retry_after=None, watchdog_retries=0, report_path=None,
                     stage="created", generation=next_generation)
@@ -853,6 +893,8 @@ def _expand(task_id, rd, payload, profile):
         templates = tpl_cfg.get("templates", [])
     else:
         templates = tpl_cfg
+    if not templates:
+        templates = (_read(adapter_config("templates.example.json"), {}) or {}).get("templates", [])
     if not templates:
         raise PipelineFail("expansion.templates 不能为空")
     original = _read(rd / "cases.json", [])
@@ -1341,6 +1383,9 @@ def task_brief(row):
         "archived_at": row.get("archived_at") or "", "deleted_at": row.get("deleted_at") or "",
         "owner": row.get("owner") or "local", "execution": execution,
         "stage": row.get("stage") or row["state"],
+        "confirm_stage": (
+            "review" if row["state"] == "WAIT_CONFIRM" and run_dir(row["task_id"]).joinpath("cases_candidate.json").exists()
+            else "filter" if row["state"] == "WAIT_CONFIRM" else ""),
         "generation": int(row.get("generation") or 0),
     }
 

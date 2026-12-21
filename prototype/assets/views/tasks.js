@@ -15,9 +15,10 @@ function taskActions(t){
 function taskDrawerActions(t){
   const id=esc(t.task_id),btns=[];
   const detail=`<button class="btn ghost" onclick="openTaskDetail('${id}')">详情</button>`;
-  if(t.state==='WAIT_CONFIRM'){
-    btns.push(`<button class="btn ghost" onclick="openReview('${id}')">审核</button>`);
-    btns.push(`<button class="btn" onclick="confirmTask('${id}',this)">确认</button>`);
+  if(t.state==='WAIT_CONFIRM'&&t.confirm_stage==='review'){
+    btns.push(`<button class="btn" onclick="openReview('${id}')">审核并提交拓展用例</button>`);
+  }else if(t.state==='WAIT_CONFIRM'){
+    btns.push(`<button class="btn" onclick="confirmTask('${id}',this)">确认过滤字段并开始拓展</button>`);
   }else if(t.state==='WAIT_REVIEW'){
     btns.push(`<button class="btn" onclick="openTaskDetail('${id}')">人工判读</button>`);
   }else if(t.state==='DONE'){
