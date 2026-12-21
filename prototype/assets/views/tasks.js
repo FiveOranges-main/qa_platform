@@ -117,16 +117,27 @@ async function cancelTask(id,btn){
   const done=setBusy(btn,'提交中…');toast('正在取消 '+id+' …');
   try{const r=await api('/api/tasks/'+encodeURIComponent(id)+'/cancel',{method:'POST',body:'{}'});toast('已取消 · 终止进程 '+(r.stopped_pids||[]).length+' 个');await boot()}catch(e){toast('取消失败：'+e.message,'err')}finally{done()}
 }
+function setCurlFixKind(kind){
+  const source=kind==='source';
+  const a=document.getElementById('fix-kind-target'),b=document.getElementById('fix-kind-source');
+  if(a)a.classList.toggle('on',!source);
+  if(b)b.classList.toggle('on',source);
+  S.CURL_FIX_KIND=source?'source':'target';
+  const box=document.getElementById('fixCurlText');
+  if(box)box.placeholder=source?'粘贴 K3 取数请求（ExecuteBillQuery / Call）':'粘贴被测发消息请求（POST .../messages）';
+}
 async function saveTaskCurl(){
   const id=S.CURRENT_TASK_ID,text=val('fixCurlText'),msg=document.getElementById('fixCurlMsg');
   if(!id){toast('请先选择一个任务','err');return}
   if(!text){if(msg)msg.textContent='请先粘贴 cURL';toast('请先粘贴 cURL','err');return}
+  const kind=S.CURL_FIX_KIND==='source'?'source':'target';
+  const cookieEnv=kind==='source'?'K3_COOKIE':'QA_COOKIE';
   const done=setBusy(document.getElementById('fixCurlBtn'),'保存中…');
   try{
-    const r=await api('/api/tasks/'+encodeURIComponent(id)+'/curl',{method:'POST',body:JSON.stringify({curl_text:text,cookie_env:'QA_COOKIE'})});
-    if(msg)msg.textContent='已保存登录信息 '+((r.credential||{}).cookie_count||0)+' 项';
-    toast('cURL 已补填，正在续跑');
-    await resumeTask(id);
+    const r=await api('/api/tasks/'+encodeURIComponent(id)+'/curl',{method:'POST',body:JSON.stringify({curl_text:text,cookie_env:cookieEnv,kind})});
+    if(msg)msg.textContent='已保存'+(kind==='source'?'取数':'被测')+'登录信息 '+((r.credential||{}).cookie_count||0)+' 项';
+    toast('cURL 已补填，正在重跑');
+    await rerunTask(id);
   }catch(e){if(msg)msg.textContent='保存失败：'+e.message;toast('补填失败：'+e.message,'err')}finally{done()}
 }
 async function saveTaskSettings(){
@@ -375,4 +386,4 @@ function renderTaskCenter(tasks){
   updateBatchBar();
 }
 
-export {batchAction, cancelTask, clearSelection, closeCurlParse, closeReview, confirmTask, currentTaskPageItems, filteredTaskList, openCurlParse, openReview, renderAttention, renderRecent, renderTaskCenter, rerunTask, resumeTask, saveTaskCurl, saveTaskSettings, setTaskFilter, submitReview, taskActions, taskDeleteAction, taskDrawerActions, taskMetaHtml, taskProgressHtml, taskResultHtml, toggleSelectAll, toggleTaskSelection, updateBatchBar};
+export {batchAction, cancelTask, clearSelection, closeCurlParse, closeReview, confirmTask, currentTaskPageItems, filteredTaskList, openCurlParse, openReview, renderAttention, renderRecent, renderTaskCenter, rerunTask, resumeTask, saveTaskCurl, saveTaskSettings, setCurlFixKind, setTaskFilter, submitReview, taskActions, taskDeleteAction, taskDrawerActions, taskMetaHtml, taskProgressHtml, taskResultHtml, toggleSelectAll, toggleTaskSelection, updateBatchBar};

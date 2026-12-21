@@ -1,7 +1,7 @@
 import { S } from './lib/state.js?v=b3166f9a';
 import { go as coreGo, openTokenModal, closeTokenModal, saveApiToken, esc } from './lib/core.js?v=b3166f9a';
 import { renderRows, tog, togAnswer, renderTaskDetail, refreshTaskDetail, openTaskDetail, closeTaskDetail, renderManualReview, saveManualReview, toggleManualReview } from './views/detail.js?v=b3166f9a';
-import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, rerunTask, cancelTask, saveTaskCurl, saveTaskSettings, openCurlParse, closeCurlParse, openReview, closeReview, submitReview, clearSelection, toggleSelectAll, toggleTaskSelection, setTaskFilter, batchAction } from './views/tasks.js?v=b3166f9a';
+import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, rerunTask, cancelTask, saveTaskCurl, saveTaskSettings, setCurlFixKind, openCurlParse, closeCurlParse, openReview, closeReview, submitReview, clearSelection, toggleSelectAll, toggleTaskSelection, setTaskFilter, batchAction } from './views/tasks.js?v=b3166f9a';
 import { renderReports, setReportTab, publishTaskReport, revokePublishedReport } from './views/reports.js?v=b3166f9a';
 import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js?v=b3166f9a';
 import { setWizardStep, setMode, uploadCasesFile, confirmCasesPreview, createTask } from './views/wizard.js?v=b3166f9a';
@@ -122,7 +122,7 @@ Object.assign(window,{
   renderRows,tog,togAnswer,
   renderRecent,renderTaskCenter,renderTaskCenterFiltered,renderReports,setReportTab,publishTaskReport,revokePublishedReport,renderProfileCards,renderSystem,refreshSystem,
   taskActions,confirmTask,resumeTask,rerunTask,cancelTask,
-  saveTaskCurl,saveTaskSettings,openCurlParse,closeCurlParse,
+  saveTaskCurl,saveTaskSettings,setCurlFixKind,openCurlParse,closeCurlParse,
   openReview,closeReview,submitReview,
   clearSelection,toggleSelectAll,toggleTaskSelection,setTaskFilter,batchAction,
   renderTaskDetail,openTaskDetail,closeTaskDetail,

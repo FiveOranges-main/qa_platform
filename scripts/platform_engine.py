@@ -287,33 +287,51 @@ def _prepare_curl_config(cfg, task_id, rd, env_name, filename, owner="local"):
     return cfg, summary
 
 
-def update_task_curl(task_id, curl_text, cookie_env="QA_COOKIE", actor=None):
-    """为已存在任务补填被测 cURL：更新脱敏文件并重新注册内存凭证。"""
+def update_task_curl(task_id, curl_text, cookie_env="QA_COOKIE", actor=None, kind="target"):
+    """为已存在任务补填被测 cURL 或取数 cURL。"""
     row = store.get_task(task_id)
     if not row:
         raise KeyError(task_id)
     curl_text = str(curl_text or "").strip()
     if not curl_text:
         raise ValueError("cURL 不能为空")
-    from run_collect import _find_message_request
-    if not _find_message_request(curl_text):
-        raise ValueError("cURL 缺少 POST .../sessions/{id}/messages 请求")
+    kind = str(kind or "target").lower()
+    is_source = kind == "source"
+    default_env = "K3_COOKIE" if is_source else "QA_COOKIE"
+    if not cookie_env or (cookie_env == "QA_COOKIE" and is_source):
+        cookie_env = default_env
+    cookie_env = str(cookie_env)
+    if not is_source:
+        from run_collect import _find_message_request
+        if not _find_message_request(curl_text):
+            raise ValueError("cURL 缺少 POST .../sessions/{id}/messages 请求")
 
     rd = run_dir(task_id)
     if not rd.is_dir():
         raise ValueError("任务目录不存在: %s" % rd)
+    filename = "source_curl.txt" if is_source else "curl.txt"
     cfg, summary = _prepare_curl_config(
-        {"curl_text": curl_text}, task_id, rd, cookie_env or "QA_COOKIE", "curl.txt",
+        {"curl_text": curl_text}, task_id, rd, cookie_env, filename,
         row.get("owner") or "local")
 
-    task = _read(rd / "task.json", {})
-    if cfg.get("assistant_ref") and not task.get("target"):
-        task["target"] = cfg["assistant_ref"]
-        _write(rd / "task.json", task)
+    payload = dict(row.get("payload") or {})
+    key = "source" if is_source else "target"
+    section = dict(payload.get(key) or {})
+    section.update(cfg)
+    payload[key] = section
+    store.save_task(task_id, row["state"], payload=payload)
+
+    if not is_source:
+        task = _read(rd / "task.json", {})
+        if cfg.get("assistant_ref") and not task.get("target"):
+            task["target"] = cfg["assistant_ref"]
+            _write(rd / "task.json", task)
     cookie_count = (summary or {}).get("cookie_count", 0)
     store.event(task_id, row["state"], "curl_updated",
-                "已补填被测 cURL；环境变量 %s；Cookie 数 %s" % (cookie_env or "QA_COOKIE", cookie_count))
-    return {"task_id": task_id, "curl_file": cfg["curl_file"], "credential": summary}
+                "已补填%s cURL；环境变量 %s；Cookie 数 %s" % (
+                    "取数" if is_source else "被测", cookie_env, cookie_count))
+    return {"task_id": task_id, "curl_file": cfg["curl_file"],
+            "credential": summary, "kind": kind, "cookie_env": cookie_env}
 
 
 def update_task_settings(task_id, settings):
@@ -879,6 +897,8 @@ def _expand(task_id, rd, payload, profile):
         fetch_args += ["--cap", source["cap"]]
     p = _script(adapter_script("fetch.py", "source"), fetch_args, env=source_cred,
                 task_id=task_id, label="fetch")
+    if p.returncode == 2:
+        raise PipelineFail("取数会话自检失败：请重新粘贴取数网站 cURL，保存后重跑")
     if p.returncode != 0:
         raise PipelineFail("取数失败 exit=%s" % p.returncode)
     p = _script(adapter_script("verify.py", "source"),

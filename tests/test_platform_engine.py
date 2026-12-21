@@ -253,3 +253,26 @@ def test_expand_uses_source_base_url(monkeypatch, tmp_path):
     fetch_args = next(args for label, args in calls if label == "fetch")
     assert "--base-url" in fetch_args
     assert fetch_args[fetch_args.index("--base-url") + 1] == "http://jindie.smshj.com:8081"
+
+
+def test_update_task_source_curl(monkeypatch):
+    import platform_engine as engine
+
+    task_id = "source-curl-selftest"
+    store.purge_task(task_id)
+    payload = {"title": "t", "profile": "ontoqa-smoke-binary-v2", "mode": "expand_and_run",
+               "source": {"cookie_env": "K3_COOKIE"}}
+    store.save_task(task_id, "FAILED", payload=payload, mode="expand_and_run",
+                    profile="ontoqa-smoke-binary-v2", target="cs-faq")
+    engine.run_dir(task_id).mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(engine, "_prepare_curl_config",
+                        lambda cfg, tid, rd, env, filename, owner: (
+                            {"curl_file": str(rd / filename), "cookie_env": env},
+                            {"cookie_count": 2}))
+
+    result = engine.update_task_curl(
+        task_id, "curl --url 'http://x' -H 'Cookie: a=b'", kind="source")
+    row = store.get_task(task_id)
+    assert result["cookie_env"] == "K3_COOKIE"
+    assert row["payload"]["source"]["curl_file"].endswith("source_curl.txt")
+    store.purge_task(task_id)

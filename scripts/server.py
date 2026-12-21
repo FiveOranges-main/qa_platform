@@ -450,9 +450,11 @@ class Handler(BaseHTTPRequestHandler):
                 task_id, action = tail[0], tail[1] if len(tail) > 1 else ""
                 self._require_task(task_id, write=True)
                 if action == "curl":
+                    kind = body.get("kind") or "target"
+                    default_env = "K3_COOKIE" if kind == "source" else "QA_COOKIE"
                     return self._json(200, engine.update_task_curl(
-                        task_id, body.get("curl_text", ""), body.get("cookie_env") or "QA_COOKIE",
-                        self._current_actor()))
+                        task_id, body.get("curl_text", ""), body.get("cookie_env") or default_env,
+                        self._current_actor(), kind=kind))
                 if action == "settings":
                     return self._json(200, engine.update_task_settings(task_id, body))
                 if action == "manual-review":

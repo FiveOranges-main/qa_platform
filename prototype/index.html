@@ -132,12 +132,16 @@
       </div>
     </div>
     <div class="card" id="curlFixCard" style="display:none">
-      <h3>补填被测 cURL</h3>
-      <p class="hint">从浏览器复制“发消息”的请求（cURL），粘贴后保存并续跑。登录信息会保留在本机，服务重启后自动恢复，不需要每次重填。</p>
-      <div class="fld"><textarea id="fixCurlText" placeholder="粘贴浏览器复制的 cURL（包含登录状态）"></textarea>
-        <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button type="button" class="btn ghost" onclick="openCurlParse('fixCurlText')">解析</button><span class="hint">先确认角色和请求无误</span></div>
+      <h3>补填 cURL</h3>
+      <p class="hint">失败后可重新粘贴被测发消息请求或取数请求。登录信息会保留在本机，服务重启后自动恢复。</p>
+      <div class="seg" style="margin-bottom:8px">
+        <button id="fix-kind-target" class="on" onclick="setCurlFixKind('target')"><b>被测 cURL</b><span>QA_COOKIE / messages</span></button>
+        <button id="fix-kind-source" onclick="setCurlFixKind('source')"><b>取数 cURL</b><span>K3_COOKIE / ExecuteBillQuery</span></button>
       </div>
-      <div style="display:flex;gap:10px;align-items:center;margin-top:8px"><button class="btn" id="fixCurlBtn" onclick="saveTaskCurl()">保存并续跑</button><span class="hint" id="fixCurlMsg"></span></div>
+      <div class="fld"><textarea id="fixCurlText" placeholder="粘贴浏览器复制的 cURL（包含登录状态）"></textarea>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button type="button" class="btn ghost" onclick="openCurlParse('fixCurlText')">解析</button><span class="hint">先确认请求无误</span></div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:8px"><button class="btn" id="fixCurlBtn" onclick="saveTaskCurl()">保存并重跑</button><span class="hint" id="fixCurlMsg"></span></div>
     </div>
     <div class="card" id="taskSettingsCard" style="display:none">
       <h3>任务设置修正</h3>

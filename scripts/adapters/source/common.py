@@ -88,12 +88,16 @@ def session_ok(adapter, headers, base):
     err, code, _ = detect_error(text, adapter)
     if err:
         return False, "session check hit %s: %s" % (code, err)
+    if status in (401, 403):
+        return False, "HTTP %s — 会话或 CSRF 已失效，请在任务里重新粘贴取数 cURL" % status
+    if status >= 400:
+        return False, "HTTP %s — 取数接口不可用: %s" % (status, text[:160])
     try:
         good = [x for x in json.loads(text) if isinstance(x, list)]
     except Exception:
         good = []
     if (adapter.get("session_check") or {}).get("must_return_nonempty", True) and not good:
-        return False, "probe returned EMPTY — session may be dead"
+        return False, "probe returned EMPTY — 会话或过滤字段口径可能无效"
     return True, "probe ok, %d row(s)" % len(good)
 
 

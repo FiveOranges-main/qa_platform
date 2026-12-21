@@ -135,3 +135,20 @@ def test_fetch_supports_base_url_override(tmp_path):
                 "--out", str(out), "--filter-confirmed", "--base-url", "http://real.example.com:8081"]
     mod.main()
     assert captured["url"] == "http://real.example.com:8081/api"
+
+
+def test_session_ok_reports_403_clearly(monkeypatch):
+    import importlib.util
+
+    path = ROOT / "scripts" / "adapters" / "source" / "common.py"
+    spec = importlib.util.spec_from_file_location("common_probe", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setattr(mod, "http", lambda *a, **k: (403, {}, ""))
+
+    ok, detail = mod.session_ok({
+        "session_check": {"probe": {"form_id": "SAL_SaleOrder", "fields": ["FBillNo"]}}
+    }, {}, "http://x")
+    assert ok is False
+    assert "HTTP 403" in detail
+    assert "重新粘贴取数 cURL" in detail
