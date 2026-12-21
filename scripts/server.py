@@ -206,12 +206,17 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/api/health", "/health"):
                 model = load_config()["model"]
                 key_env = model.get("api_key_env") or "QA_MODEL_API_KEY"
+                worker = engine.worker_status()
+                if not worker.get("alive"):
+                    engine.start_background()
+                    worker = engine.worker_status()
                 return self._json(200, {
                     "ok": True,
                     "database": store.backend_name(),
                     "tasks": len(store.list_tasks()),
                     "model_configured": bool(model.get("api_url") and os.environ.get(key_env)),
                     "model_name": model.get("name", ""),
+                    "worker": worker,
                     "adapters": engine.adapter_status(),
                 })
             if path in ("/api/bootstrap", "/bootstrap"):
@@ -381,6 +386,7 @@ class Handler(BaseHTTPRequestHandler):
                     "assistant_ref": parsed.get("assistant_ref", ""),
                     "base_url": parsed.get("base_url", ""),
                     "message_method": message.get("method", ""),
+                    "request_method": blocks[0].get("method", "") if blocks else "",
                     "has_message": bool(parsed.get("has_message")),
                     "block_count": parsed.get("block_count", 0),
                     "cookie_names": sorted(parsed.get("cookies", {}).keys()),

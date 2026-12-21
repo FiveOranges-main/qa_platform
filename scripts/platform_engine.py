@@ -74,6 +74,7 @@ _Q = queue.Queue()
 _QUEUED = set()
 _RUNNING = set()
 _STARTED = False
+_WORKER_THREAD = None
 _THREAD_LOCK = threading.Lock()
 _TASK_GENERATION = {}
 
@@ -103,59 +104,79 @@ def _enqueue(task_id):
             _Q.put(task_id)
 
 
+def worker_status():
+    alive = bool(_WORKER_THREAD and _WORKER_THREAD.is_alive())
+    return {"alive": alive, "queued": len(_QUEUED), "running": len(_RUNNING)}
+
+
 def start_background():
-    global _STARTED
-    if _STARTED:
+    global _STARTED, _WORKER_THREAD
+    if _WORKER_THREAD and _WORKER_THREAD.is_alive():
         return
     _STARTED = True
-    store.cleanup_expired_locks()
+    try:
+        store.cleanup_expired_locks()
+    except Exception:
+        pass
     try:
         write_profile_index()
     except Exception:
         pass
     # 服务重启恢复：所有非终态任务重新入队，COLLECTING 还要遵守 retry_after。
-    for row in store.list_tasks():
-        state = row["state"]
-        if state in ACTIVE_STATES:
-            if state == "COLLECTING" and (row["retry_after"] or 0) > time.time():
-                continue
-            _enqueue(row["task_id"])
-    threading.Thread(target=_loop, name="qa-task-worker", daemon=True).start()
-
-
-def _loop():
-    while True:
-        try:
-            task_id = _Q.get(timeout=1)
-        except queue.Empty:
-            task_id = None
-        if task_id:
-            with _THREAD_LOCK:
-                _RUNNING.add(task_id)
-            try:
-                _run_task(task_id)
-            except PipelineCancelled:
-                store.event(task_id, "CANCELLED", "cancelled", "任务已取消，停止执行")
-                store.release_lock(task_id)
-            except PipelineStale:
-                store.event(task_id, "", "stale_worker",
-                            "任务已被重跑，旧 worker 退出，不覆盖新结果")
-            except Exception as e:  # 兜底，状态机内部应自行落状态
-                store.event(task_id, "FAILED", "unhandled", str(e))
-                store.save_task(task_id, "FAILED", error=str(e))
-                store.release_lock(task_id)
-            finally:
-                with _THREAD_LOCK:
-                    _QUEUED.discard(task_id)
-                    _RUNNING.discard(task_id)
-            continue
-        # watchdog：固定间隔探活，不指数退避；同时兜底恢复非终态任务。
+    try:
         for row in store.list_tasks():
             state = row["state"]
             if state in ACTIVE_STATES:
                 if state == "COLLECTING" and (row["retry_after"] or 0) > time.time():
                     continue
                 _enqueue(row["task_id"])
+    except Exception:
+        pass
+    _WORKER_THREAD = threading.Thread(target=_loop, name="qa-task-worker", daemon=True)
+    _WORKER_THREAD.start()
+
+
+def _loop():
+    while True:
+        task_id = None
+        try:
+            try:
+                task_id = _Q.get(timeout=1)
+            except queue.Empty:
+                task_id = None
+            if task_id:
+                with _THREAD_LOCK:
+                    _RUNNING.add(task_id)
+                try:
+                    _run_task(task_id)
+                except PipelineCancelled:
+                    store.event(task_id, "CANCELLED", "cancelled", "任务已取消，停止执行")
+                    store.release_lock(task_id)
+                except PipelineStale:
+                    store.event(task_id, "", "stale_worker",
+                                "任务已被重跑，旧 worker 退出，不覆盖新结果")
+                except Exception as e:  # 兜底，状态机内部应自行落状态
+                    try:
+                        store.event(task_id, "FAILED", "unhandled", str(e))
+                        store.save_task(task_id, "FAILED", error=str(e))
+                    finally:
+                        store.release_lock(task_id)
+                finally:
+                    with _THREAD_LOCK:
+                        _QUEUED.discard(task_id)
+                        _RUNNING.discard(task_id)
+                continue
+            # watchdog：固定间隔探活，不指数退避；同时兜底恢复非终态任务。
+            for row in store.list_tasks():
+                state = row["state"]
+                if state in ACTIVE_STATES:
+                    if state == "COLLECTING" and (row["retry_after"] or 0) > time.time():
+                        continue
+                    _enqueue(row["task_id"])
+        except Exception as e:
+            # 数据库抖动、DNS 临时失败等不能让 worker 线程退出。
+            print("[qa-task-worker] recoverable error: %s" % e, file=sys.stderr, flush=True)
+            time.sleep(1)
 
 
 def _ensure_active(task_id):

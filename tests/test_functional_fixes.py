@@ -2,6 +2,8 @@
 """本轮功能修复的最小回归测试。"""
 from __future__ import annotations
 
+import pytest
+
 from pathlib import Path
 
 import platform_engine as engine
@@ -80,3 +82,33 @@ def test_update_task_fields_can_clear_runtime_fields():
     assert row["retry_after"] is None
     assert row["report_path"] is None
     store.purge_task(task_id)
+
+
+def test_worker_loop_survives_watchdog_exception(monkeypatch):
+    import queue
+    import platform_engine as engine
+
+    calls = {"list": 0}
+
+    def fake_get(timeout=1):
+        raise queue.Empty()
+
+    def fake_list_tasks():
+        calls["list"] += 1
+        if calls["list"] == 1:
+            raise RuntimeError("temporary DNS failure")
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(engine._Q, "get", fake_get)
+    monkeypatch.setattr(engine.store, "list_tasks", fake_list_tasks)
+    monkeypatch.setattr(engine.time, "sleep", lambda seconds: None)
+
+    with pytest.raises(KeyboardInterrupt):
+        engine._loop()
+    assert calls["list"] == 2
+
+
+def test_worker_status_shape():
+    import platform_engine as engine
+    status = engine.worker_status()
+    assert set(status) == {"alive", "queued", "running"}

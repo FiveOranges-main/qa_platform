@@ -151,15 +151,22 @@ async function openCurlParse(inputId){
   document.getElementById('curlMask').classList.add('on');
   try{
     const r=await api('/api/curl/parse',{method:'POST',body:JSON.stringify({curl_text:text})});
+    const isSource=inputId==='ntSourceCurl';
     const role=r.assistant_ref||'未识别';
     const warns=[];
-    if(!r.assistant_ref)warns.push('未识别到 assistantRef，请确认这段请求是否来自目标角色助手。');
-    if(!r.has_message)warns.push('未识别到发消息请求，请确认复制了 POST .../messages。');
-    if(!r.cookie_count)warns.push('未识别到 Cookie，请确认请求里包含登录状态。');
+    if(isSource){
+      if(!r.base_url)warns.push('未识别到网站地址，请确认 cURL 中包含完整 URL。');
+      if(!r.cookie_count)warns.push('未识别到 Cookie，请确认取数请求里包含登录状态。');
+      if(!r.csrf_found)warns.push('未识别到 CSRF，请确认 K3 请求里包含 CSRF-Token。');
+    }else{
+      if(!r.assistant_ref)warns.push('未识别到 assistantRef，请确认这段请求是否来自目标角色助手。');
+      if(!r.has_message)warns.push('未识别到发消息请求，请确认复制了 POST .../messages。');
+      if(!r.cookie_count)warns.push('未识别到 Cookie，请确认请求里包含登录状态。');
+    }
     body.innerHTML=(warns.length?'<div class="status-banner bad">'+warns.map(esc).join('<br>')+'</div>':'')
       +'<div class="kv">'
-      +'<div><b>角色助手</b><span>'+esc(role)+'</span></div>'
-      +'<div><b>请求方法</b><span>'+esc(r.message_method||'—')+'</span></div>'
+      +'<div><b>'+(isSource?'用途':'角色助手')+'</b><span>'+esc(isSource?'取数接口':role)+'</span></div>'
+      +'<div><b>请求方法</b><span>'+esc((isSource?r.request_method:r.message_method)||'—')+'</span></div>'
       +'<div><b>网站地址</b><span>'+esc(r.base_url||'—')+'</span></div>'
       +'<div><b>请求块数</b><span>'+esc(r.block_count||0)+'</span></div>'
       +'<div><b>Cookie</b><span>'+esc(r.cookie_count||0)+' 项：'+esc((r.cookie_names||[]).join('、')||'无')+'</span></div>'

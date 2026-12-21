@@ -168,3 +168,11 @@ def test_bootstrap_view_contains_required_sections():
     assert isinstance(data.get("model"), dict)
     assert "configured" in data["model"]
     assert "name" in data["model"]
+
+
+def test_curl_parse_distinguishes_source_from_target():
+    text = (ROOT / "prototype" / "assets" / "views" / "tasks.js").read_text(encoding="utf-8")
+    assert "inputId==='ntSourceCurl'" in text
+    assert "未识别到 assistantRef" in text
+    assert "未识别到 CSRF" in text
+    assert "isSource?r.request_method:r.message_method" in text
