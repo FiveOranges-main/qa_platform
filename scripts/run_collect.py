@@ -50,7 +50,8 @@ def _load_questions(cases_path, questions_path):
     items = json.loads(Path(src).read_text(encoding="utf-8"))
     if isinstance(items, dict):
         items = items.get("cases", [])
-    return [{"qid": x["qid"], "prompt": x.get("prompt") or x.get("question") or ""} for x in items]
+    return [{"qid": x["qid"], "prompt": x.get("prompt") or x.get("question") or "",
+             "assistant_ref": x.get("assistant_ref") or ""} for x in items]
 
 
 def _pending(questions, progress_path, force):
@@ -115,31 +116,23 @@ def main():
 
     cookie = ""
     cookie_env = env_name(a.cookie_env, "QA_COOKIE")
-    api_cfg = {}
-    if a.api_config_json:
-        try:
-            api_cfg = json.loads(a.api_config_json)
-        except ValueError as e:
-            raise SystemExit("正式 API 配置 JSON 无效: %s" % e)
-        if not isinstance(api_cfg, dict):
-            raise SystemExit("正式 API 配置必须是对象")
 
     if a.transport == "personal_agent_api":
-        ref = a.assistant_ref or str(api_cfg.get("assistant_ref") or "")
-        if not ref:
-            raise SystemExit("正式 API 模式缺少 assistant_ref")
+        refs = sorted({str(q.get("assistant_ref") or "").strip() for q in targets
+                       if str(q.get("assistant_ref") or "").strip()})
+        if not refs and a.assistant_ref:
+            refs = [a.assistant_ref]
         collect_cfg = {
             "profile": a.profile,
             "transport": a.transport,
-            "assistant_ref": ref,
+            "assistant_ref": a.assistant_ref or "",
             "gap_seconds": a.gap_seconds,
             "fail_limit": a.fail_limit,
             "probe_interval": a.probe_interval,
             "outputs": {"progress": str(out_path)},
-            "api": api_cfg,
         }
         print("transport = personal_agent_api")
-        print("assistantRef =", ref)
+        print("用例涉及 Agent：%s" % (", ".join(refs) if refs else "未标注，使用任务默认"))
     else:
         cookie = os.environ.get(cookie_env)
         if not cookie:

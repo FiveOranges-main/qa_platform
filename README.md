@@ -397,44 +397,57 @@ GET  /api/openapi/test-runs/{run_id}            查询运行状态与 HTML 报�
 }
 ```
 
-标准测试集按 Agent 的功能域建立，例如“基础查询集 / 订单履约集 / 采购付款集 / BOM 集”。冒烟、回归属于测试计划策略：冒烟从每个测试集挑 1 条，回归覆盖选中测试集的全部用例。
+开放测试固定使用正式 Agent API，不提供浏览器 cURL 模式。
 
-### 4.1.1 Agent 调用方式
+### 4.1.1 Agent 与测试资产
 
-开放测试的 Agent 支持两种采集方式：
-
-```text
-browser_curl         默认。模拟浏览器 cURL / Cookie，适合临时联调。
-personal_agent_api   推荐。调用 OntoEngine 正式 /api/v1/app/* 接口。
-```
-
-正式 API 模式下，Agent 配置只需要填：
+Agent 不在前端手工配置，平台实时调用：
 
 ```text
-API Base URL
-principal_ref
-identity_issuer / identity_subject（可选）
-client_id / client_secret / subject_token 的环境变量名
-assistant_ref
+GET /api/v1/app/assistants
 ```
 
-不要把 `client_secret` 或 `subject_token` 明文写进页面或配置文件。
-可在 `.env` / 部署环境变量中设置：
+获取当前用户有权访问的 Agent。拉取失败时页面直接报错，不缓存、不回退。
+
+正式 API 接入参数放在本地配置：
 
 ```text
-PA_CLIENT_ID=
-PA_CLIENT_SECRET=
-PA_SUBJECT_TOKEN=
+config/platform.json 的 openapi 段
+.env / 部署环境变量
 ```
 
-正式 API 采集流程：
+包括：
 
 ```text
-POST /api/v1/app/oauth/token
-POST /api/v1/app/conversations
-POST /api/v1/app/conversations/{id}/runs
-GET  /api/v1/app/runs/{run_id}
+QA_OPENAPI_BASE_URL
+QA_OPENAPI_PRINCIPAL_REF
+QA_OPENAPI_IDENTITY_ISSUER（可选）
+QA_OPENAPI_IDENTITY_SUBJECT（可选）
+PA_CLIENT_ID
+PA_CLIENT_SECRET
+PA_SUBJECT_TOKEN
 ```
+
+前端只配置两类业务资产：
+
+```text
+1. 按 assistant_ref 维护功能域标准测试集
+   例如：基础查询集 / 订单履约集 / 采购付款集 / BOM 集
+
+2. 测试计划
+   例如：所有 Agent 冒烟测试 / 所有 Agent 回归测试 / 指定 Agent 冒烟测试
+```
+
+测试计划支持：
+
+```text
+scope = all              所有 Agent
+scope = selected         指定 assistant_ref
+strategy = smoke         每个 Agent 的每个测试集挑 1 条
+strategy = regression    选中 Agent 的全部用例
+```
+
+执行时每条用例携带自己的 `assistant_ref`，平台按用例调用对应 Agent；最终生成一份 HTML 报告，报告中按 Agent / 测试集分组展示。
 
 如果 run 返回 `awaiting=form|confirmation`，平台不会自动确认，而是记录为失败并提示人工处理。
 

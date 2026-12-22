@@ -147,4 +147,4 @@ def test_run_collect_dispatches_personal_agent(tmp_path, monkeypatch):
     assert "personal_agent.py" in calls[0][0]
     cfg = json.loads((rd / "collect_config.json").read_text(encoding="utf-8"))
     assert cfg["transport"] == "personal_agent_api"
-    assert cfg["api"]["assistant_ref"] == "erp-query"
+    assert "api" not in cfg

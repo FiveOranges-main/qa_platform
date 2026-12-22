@@ -5,70 +5,86 @@ from __future__ import annotations
 import openapi_engine as oe
 import platform_engine as engine
 import platform_store as store
+from personal_agent_api import ApiError
 
 
-def _clean(agent_id, set_ids, plan_ids, run_ids):
+def _clean(set_ids, plan_ids, run_ids):
     for plan_id in plan_ids:
         store.delete_test_plan(plan_id)
     for set_id in set_ids:
         store.delete_test_set(set_id)
-    store.delete_agent(agent_id)
     with store._LOCK, store.connect() as conn:
         for run_id in run_ids:
             store._execute(conn, "DELETE FROM test_runs WHERE run_id=?", (run_id,))
 
 
-def test_plan_selection_smoke_and_regression(monkeypatch):
-    agent_id, set_ids, plan_ids = "oe-agent", ["oe-set-a", "oe-set-b"], ["oe-plan-smoke", "oe-plan-reg"]
-    _clean(agent_id, set_ids, plan_ids, [])
+def _fake_agents():
+    return [
+        {"assistant_ref": "erp-query", "display_name": "ERP 问答", "suggested_sets": ["基础查询集"]},
+        {"assistant_ref": "sales-agent", "display_name": "销售分析", "suggested_sets": ["销售汇总集"]},
+    ]
+
+
+def test_list_agents_is_live_and_fails_without_fallback(monkeypatch):
+    def boom():
+        raise ApiError("boom", code="NETWORK_ERROR")
+
+    monkeypatch.setattr(oe, "discover_agents", boom)
     try:
-        oe.save_agent({"agent_id": agent_id, "name": "OE Agent", "assistant_ref": "erp-query"})
-        for set_id, name in zip(set_ids, ["基础查询集", "订单履约集"]):
-            oe.save_test_set({"set_id": set_id, "agent_id": agent_id, "name": name})
+        oe.list_agents()
+    except RuntimeError as e:
+        assert "正式 Agent API 不可用" in str(e)
+    else:
+        raise AssertionError("Agent 发现失败应抛错，不应回退缓存")
+
+
+def test_plan_selection_smoke_and_regression(monkeypatch):
+    set_ids = ["oe-set-a", "oe-set-b", "oe-set-c"]
+    plan_ids = ["oe-plan-smoke", "oe-plan-reg"]
+    _clean(set_ids, plan_ids, [])
+    monkeypatch.setattr(oe, "discover_agents", _fake_agents)
+    try:
+        oe.save_test_set({"set_id": set_ids[0], "agent_ref": "erp-query", "name": "基础查询集"})
+        oe.save_test_set({"set_id": set_ids[1], "agent_ref": "erp-query", "name": "订单履约集"})
+        oe.save_test_set({"set_id": set_ids[2], "agent_ref": "sales-agent", "name": "销售汇总集"})
         oe.import_test_cases(set_ids[0], [
             {"qid": "A1", "prompt": "A1", "tags": ["smoke"]},
-            {"qid": "A2", "prompt": "A2", "tags": []},
+            {"qid": "A2", "prompt": "A2"},
         ])
-        oe.import_test_cases(set_ids[1], [
-            {"qid": "B1", "prompt": "B1", "tags": []},
-            {"qid": "B2", "prompt": "B2", "tags": []},
-        ])
+        oe.import_test_cases(set_ids[1], [{"qid": "B1", "prompt": "B1"}])
+        oe.import_test_cases(set_ids[2], [{"qid": "S1", "prompt": "S1"}])
 
-        oe.save_test_plan({"plan_id": plan_ids[0], "agent_id": agent_id, "name": "冒烟",
-                           "type": "smoke", "set_ids": set_ids,
-                           "strategy": {"type": "smoke", "per_set_count": 1, "prefer_tag": "smoke"}})
+        oe.save_test_plan({"plan_id": plan_ids[0], "name": "冒烟", "type": "smoke",
+                           "scope": "all", "strategy": {"type": "smoke", "per_set_count": 1,
+                                                        "prefer_tag": "smoke"}})
         oe.publish_test_plan(plan_ids[0])
         preview = oe.preview_plan(plan_ids[0])
-        assert [x["qid"] for x in preview["selected"]] == ["A1", "B1"]
+        assert [(x["assistant_ref"], x["qid"]) for x in preview["selected"]] == [
+            ("erp-query", "A1"), ("erp-query", "B1"), ("sales-agent", "S1")]
 
-        oe.save_test_plan({"plan_id": plan_ids[1], "agent_id": agent_id, "name": "回归",
-                           "type": "regression", "set_ids": set_ids,
-                           "strategy": {"type": "regression"}})
+        oe.save_test_plan({"plan_id": plan_ids[1], "name": "回归", "type": "regression",
+                           "scope": "all", "strategy": {"type": "regression"}})
         oe.publish_test_plan(plan_ids[1])
         preview = oe.preview_plan(plan_ids[1])
-        assert [x["qid"] for x in preview["selected"]] == ["A1", "A2", "B1", "B2"]
+        assert [x["qid"] for x in preview["selected"]] == ["A1", "A2", "B1", "S1"]
     finally:
-        _clean(agent_id, set_ids, plan_ids, [])
+        _clean(set_ids, plan_ids, [])
 
 
-def test_run_plan_creates_run_and_snapshot(monkeypatch):
-    agent_id, set_ids, plan_ids = "oe-agent-run", ["oe-set-run"], ["oe-plan-run"]
+def test_run_plan_cases_carry_assistant_ref_and_use_api_transport(monkeypatch):
+    set_ids = ["oe-set-run"]
+    plan_ids = ["oe-plan-run"]
     run_ids = []
-    _clean(agent_id, set_ids, plan_ids, [])
+    _clean(set_ids, plan_ids, [])
+    monkeypatch.setattr(oe, "discover_agents", _fake_agents)
     try:
-        oe.save_agent({"agent_id": agent_id, "name": "OE Agent Run",
-                       "payload": {"target": {"curl_file": "/tmp/fake-curl.txt",
-                                              "cookie_env": "QA_COOKIE",
-                                              "assistant_ref": "erp-query"}}})
-        oe.save_test_set({"set_id": set_ids[0], "agent_id": agent_id, "name": "基础查询集"})
+        oe.save_test_set({"set_id": set_ids[0], "agent_ref": "erp-query", "name": "基础查询集"})
         oe.import_test_cases(set_ids[0], [{"qid": "Q1", "prompt": "问题一", "expected": "答案"}])
-        oe.save_test_plan({"plan_id": plan_ids[0], "agent_id": agent_id, "name": "运行计划",
-                           "type": "smoke", "set_ids": set_ids,
-                           "strategy": {"type": "smoke", "per_set_count": 1}})
+        oe.save_test_plan({"plan_id": plan_ids[0], "name": "运行计划", "type": "smoke",
+                           "scope": "all", "strategy": {"type": "smoke", "per_set_count": 1}})
         oe.publish_test_plan(plan_ids[0])
 
-        made = {}
-        enqueued = []
+        made, enqueued = {}, []
 
         def fake_create_task(payload, actor=None):
             made["payload"] = payload
@@ -79,9 +95,11 @@ def test_run_plan_creates_run_and_snapshot(monkeypatch):
 
         run = oe.run_plan(plan_ids[0], {"request_id": "req-oe-1"})
         run_ids.append(run["run_id"])
-        assert run["state"] == "CREATED"
-        assert len(made["payload"]["cases"]["inline"]) == 1
-        assert made["payload"]["cases"]["inline"][0]["qid"] == "Q1"
+        payload = made["payload"]
+        assert payload["target"]["transport"] == "personal_agent_api"
+        assert payload["cases"]["inline"][0]["assistant_ref"] == "erp-query"
+        assert payload["cases"]["inline"][0]["original_qid"] == "Q1"
+        assert payload["cases"]["inline"][0]["qid"] != "Q1"
         assert enqueued == ["task-oe"]
 
         monkeypatch.setattr(store, "get_task", lambda task_id: {
@@ -90,106 +108,64 @@ def test_run_plan_creates_run_and_snapshot(monkeypatch):
         assert view["state"] == "DONE"
         assert view["report_url"] == "/tasks/task-oe/report"
     finally:
-        _clean(agent_id, set_ids, plan_ids, run_ids)
+        _clean(set_ids, plan_ids, run_ids)
 
 
-def test_save_agent_personal_api_requires_core_fields():
-    import openapi_engine as oe
-
+def test_edit_published_plan_requires_republish_and_bumps_version(monkeypatch):
+    set_ids = ["oe-version-set"]
+    plan_ids = ["oe-version-plan"]
+    _clean(set_ids, plan_ids, [])
+    monkeypatch.setattr(oe, "discover_agents", _fake_agents)
     try:
-        oe.save_agent({"name": "缺配置 Agent", "transport": "personal_agent_api",
-                       "assistant_ref": "erp-query"})
-    except ValueError as e:
-        assert "base_url" in str(e) and "principal_ref" in str(e)
-    else:
-        raise AssertionError("正式 API 缺 core 字段应报错")
+        oe.save_test_set({"set_id": set_ids[0], "agent_ref": "erp-query", "name": "基础查询集"})
+        oe.import_test_cases(set_ids[0], [{"qid": "V1", "prompt": "问题"}])
+        oe.save_test_plan({"plan_id": plan_ids[0], "name": "版本计划", "type": "smoke",
+                           "scope": "all", "strategy": {"type": "smoke"}, "profile": "profile-a"})
+        oe.publish_test_plan(plan_ids[0])
+        assert store.get_test_plan(plan_ids[0])["status"] == "enabled"
 
-    agent = oe.save_agent({
-        "name": "正式 API Agent", "transport": "personal_agent_api",
-        "assistant_ref": "erp-query", "api_base_url": "https://onto.example",
-        "api_principal_ref": "qa-service-user",
-    })
-    try:
-        assert agent["payload"]["transport"] == "personal_agent_api"
-        assert agent["payload"]["api"]["base_url"] == "https://onto.example"
-        assert agent["payload"]["api"]["client_id_env"] == "PA_CLIENT_ID"
-    finally:
-        store.delete_agent(agent["agent_id"])
-
-
-def test_save_agent_suggested_sets():
-    import openapi_engine as oe
-
-    agent = oe.save_agent({
-        "name": "带推荐测试集的 Agent", "assistant_ref": "erp-query",
-        "suggested_sets": "基础查询集\n订单履约集，BOM 集",
-    })
-    try:
-        assert agent["payload"]["suggested_sets"] == ["基础查询集", "订单履约集", "BOM 集"]
-    finally:
-        store.delete_agent(agent["agent_id"])
-
-
-def test_save_agent_preserves_existing_payload():
-    import openapi_engine as oe
-
-    agent = oe.save_agent({
-        "name": "保留配置 Agent", "assistant_ref": "erp-query",
-        "payload": {"target": {"curl_file": "/tmp/curl.txt", "cookie_env": "QA_COOKIE",
-                               "assistant_ref": "erp-query"}},
-    })
-    try:
-        edited = oe.save_agent({"agent_id": agent["agent_id"], "name": "改名 Agent",
-                                "suggested_sets": "基础查询集"})
-        assert edited["name"] == "改名 Agent"
-        assert edited["payload"]["target"]["curl_file"] == "/tmp/curl.txt"
-        assert edited["payload"]["suggested_sets"] == ["基础查询集"]
-    finally:
-        store.delete_agent(agent["agent_id"])
-
-
-def test_edit_published_plan_requires_republish_and_bumps_version():
-    import openapi_engine as oe
-
-    agent_id, set_id, plan_id = "oe-version-agent", "oe-version-set", "oe-version-plan"
-    from tests.test_openapi_engine import _clean
-    _clean(agent_id, [set_id], [plan_id], [])
-    try:
-        oe.save_agent({"agent_id": agent_id, "name": "版本 Agent", "assistant_ref": "erp-query"})
-        oe.save_test_set({"set_id": set_id, "agent_id": agent_id, "name": "基础查询集"})
-        oe.import_test_cases(set_id, [{"qid": "V1", "prompt": "问题"}])
-        oe.save_test_plan({"plan_id": plan_id, "agent_id": agent_id, "name": "版本计划",
-                           "type": "smoke", "set_ids": [set_id], "profile": "profile-a"})
-        oe.publish_test_plan(plan_id)
-        assert store.get_test_plan(plan_id)["status"] == "enabled"
-        assert store.get_test_plan(plan_id)["version"] == 1
-
-        edited = oe.save_test_plan({"plan_id": plan_id, "agent_id": agent_id, "name": "版本计划",
-                                    "type": "smoke", "set_ids": [set_id], "profile": "profile-b"})
+        edited = oe.save_test_plan({"plan_id": plan_ids[0], "name": "版本计划", "type": "smoke",
+                                    "scope": "all", "strategy": {"type": "smoke"},
+                                    "profile": "profile-b"})
         assert edited["status"] == "draft"
-        assert edited["version"] == 1
-
-        published = oe.publish_test_plan(plan_id)
+        published = oe.publish_test_plan(plan_ids[0])
         assert published["version"] == 2
         assert published["payload"]["config"]["profile"] == "profile-b"
-        assert store.get_test_plan(plan_id)["status"] == "enabled"
     finally:
-        _clean(agent_id, [set_id], [plan_id], [])
+        _clean(set_ids, plan_ids, [])
 
 
 def test_list_all_plans_includes_profile():
-    import openapi_engine as oe
-
-    agent_id, set_id, plan_id = "oe-profile-agent", "oe-profile-set", "oe-profile-plan"
-    from tests.test_openapi_engine import _clean
-    _clean(agent_id, [set_id], [plan_id], [])
+    set_ids = ["oe-profile-set"]
+    plan_ids = ["oe-profile-plan"]
+    _clean(set_ids, plan_ids, [])
     try:
-        oe.save_agent({"agent_id": agent_id, "name": "Profile Agent", "assistant_ref": "erp-query"})
-        oe.save_test_set({"set_id": set_id, "agent_id": agent_id, "name": "基础查询集"})
-        oe.import_test_cases(set_id, [{"qid": "P1", "prompt": "问题"}])
-        oe.save_test_plan({"plan_id": plan_id, "agent_id": agent_id, "name": "Profile 计划",
-                           "type": "smoke", "set_ids": [set_id], "profile": "profile-x"})
-        row = next(p for p in oe.list_all_plans() if p["plan_id"] == plan_id)
+        oe.save_test_set({"set_id": set_ids[0], "agent_ref": "erp-query", "name": "基础查询集"})
+        oe.save_test_plan({"plan_id": plan_ids[0], "name": "Profile 计划", "type": "smoke",
+                           "scope": "all", "profile": "profile-x"})
+        row = next(p for p in oe.list_all_plans() if p["plan_id"] == plan_ids[0])
         assert row["profile"] == "profile-x"
+        assert row["scope"] == "all"
     finally:
-        _clean(agent_id, [set_id], [plan_id], [])
+        _clean(set_ids, plan_ids, [])
+
+
+def test_cross_agent_same_qid_is_namespaced(monkeypatch):
+    set_ids = ["oe-dup-a", "oe-dup-b"]
+    plan_ids = ["oe-dup-plan"]
+    _clean(set_ids, plan_ids, [])
+    monkeypatch.setattr(oe, "discover_agents", _fake_agents)
+    try:
+        oe.save_test_set({"set_id": set_ids[0], "agent_ref": "erp-query", "name": "基础查询集"})
+        oe.save_test_set({"set_id": set_ids[1], "agent_ref": "sales-agent", "name": "销售汇总集"})
+        oe.import_test_cases(set_ids[0], [{"qid": "Q1", "prompt": "ERP 问题"}])
+        oe.import_test_cases(set_ids[1], [{"qid": "Q1", "prompt": "销售问题"}])
+        oe.save_test_plan({"plan_id": plan_ids[0], "name": "重复题号计划", "type": "smoke",
+                           "scope": "all", "strategy": {"type": "smoke"}})
+        preview = oe.preview_plan(plan_ids[0])
+        run_qids = [x["run_qid"] for x in preview["selected"]]
+        assert len(run_qids) == 2
+        assert len(set(run_qids)) == 2
+        assert all(x.startswith("erp-query::") or x.startswith("sales-agent::") for x in run_qids)
+    finally:
+        _clean(set_ids, plan_ids, [])

@@ -239,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, openapi_engine.list_public_plans())
             if path.startswith("/api/openapi/test-runs/"):
                 run_id = path.split("/")[-1]
-                return self._json(200, openapi_engine.get_run(run_id))
+                return self._json(200, openapi_engine.get_run(run_id, self._current_actor()))
             if path in ("/api/openapi/agents", "/api/openapi/test-sets",
                         "/api/openapi/test-cases") or path.startswith("/api/openapi/test-plans/"):
                 self._require_admin()
@@ -357,6 +357,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": "not found"})
         except PermissionError as e:
             return self._json(403, {"error": str(e)})
+        except RuntimeError as e:
+            return self._json(502, {"error": str(e)})
         except Exception as e:
             return self._json(500, {"error": "%s: %s" % (type(e).__name__, e)})
 
@@ -448,8 +450,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     actor = self._current_actor()
                     if path == "/api/openapi/agents":
-                        self._require_admin()
-                        return self._json(200, openapi_engine.save_agent(body, actor))
+                        return self._json(410, {"error": "Agent 由正式 API 实时获取，不允许手工配置"})
                     if path == "/api/openapi/test-sets":
                         self._require_admin()
                         return self._json(200, openapi_engine.save_test_set(body, actor))
@@ -470,6 +471,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json(202, openapi_engine.run_plan(plan_id, body, actor))
                 except PermissionError as e:
                     return self._json(403, {"error": str(e)})
+                except RuntimeError as e:
+                    return self._json(502, {"error": str(e)})
                 except ValueError as e:
                     return self._json(400, {"error": str(e)})
             if path in ("/api/reports/publish", "/reports/publish"):

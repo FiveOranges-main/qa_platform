@@ -55,5 +55,22 @@
     "port": "${QA_SERVER_PORT:-8765}",
     "api_token": "${QA_API_TOKEN}",
     "allowed_origins": []
+  },
+  "openapi": {
+    "base_url": "${QA_OPENAPI_BASE_URL:-}",
+    "client_id_env": "PA_CLIENT_ID",
+    "client_secret_env": "PA_CLIENT_SECRET",
+    "subject_token_env": "PA_SUBJECT_TOKEN",
+    "principal_ref": "${QA_OPENAPI_PRINCIPAL_REF:-}",
+    "identity_issuer": "${QA_OPENAPI_IDENTITY_ISSUER:-}",
+    "identity_subject": "${QA_OPENAPI_IDENTITY_SUBJECT:-}",
+    "subject_token_expires_in": 1800,
+    "poll_interval": 2,
+    "poll_timeout": 600,
+    "recommended_sets": {
+      "erp-query": ["基础查询集", "订单履约集", "采购付款集", "BOM 集"],
+      "kd-sales-analysis": ["销售汇总集", "客户分析集", "区域业绩集"],
+      "payment-reconciliation": ["供应商对账集", "渠道对账集", "差异验证集"]
+    }
   }
 }

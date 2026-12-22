@@ -136,6 +136,25 @@ def _apply_env_overrides(cfg, root: Path):
         server["allowed_origins"] = [x.strip() for x in
                                      os.environ["QA_ALLOWED_ORIGINS"].split(",") if x.strip()]
 
+    openapi = cfg.setdefault("openapi", {})
+    for key, env in (("base_url", "QA_OPENAPI_BASE_URL"),
+                     ("client_id_env", "QA_OPENAPI_CLIENT_ID_ENV"),
+                     ("client_secret_env", "QA_OPENAPI_CLIENT_SECRET_ENV"),
+                     ("subject_token_env", "QA_OPENAPI_SUBJECT_TOKEN_ENV"),
+                     ("principal_ref", "QA_OPENAPI_PRINCIPAL_REF"),
+                     ("identity_issuer", "QA_OPENAPI_IDENTITY_ISSUER"),
+                     ("identity_subject", "QA_OPENAPI_IDENTITY_SUBJECT")):
+        if os.environ.get(env):
+            openapi[key] = os.environ[env]
+    for key, env in (("subject_token_expires_in", "QA_OPENAPI_SUBJECT_TOKEN_EXPIRES_IN"),
+                     ("poll_interval", "QA_OPENAPI_POLL_INTERVAL"),
+                     ("poll_timeout", "QA_OPENAPI_POLL_TIMEOUT")):
+        if os.environ.get(env):
+            try:
+                openapi[key] = int(os.environ[env])
+            except ValueError:
+                pass
+
 
 def _load_env_file(root: Path):
     """加载本地临时 env 文件；已存在的环境变量优先，不覆盖。"""
@@ -230,6 +249,19 @@ def load_config() -> dict:
         "allowed_origins",
         [x.strip() for x in os.environ.get("QA_ALLOWED_ORIGINS", "").split(",") if x.strip()],
     )
+
+    cfg.setdefault("openapi", {})
+    cfg["openapi"].setdefault("base_url", os.environ.get("QA_OPENAPI_BASE_URL", ""))
+    cfg["openapi"].setdefault("client_id_env", os.environ.get("QA_OPENAPI_CLIENT_ID_ENV", "PA_CLIENT_ID"))
+    cfg["openapi"].setdefault("client_secret_env", os.environ.get("QA_OPENAPI_CLIENT_SECRET_ENV", "PA_CLIENT_SECRET"))
+    cfg["openapi"].setdefault("subject_token_env", os.environ.get("QA_OPENAPI_SUBJECT_TOKEN_ENV", "PA_SUBJECT_TOKEN"))
+    cfg["openapi"].setdefault("principal_ref", os.environ.get("QA_OPENAPI_PRINCIPAL_REF", ""))
+    cfg["openapi"].setdefault("identity_issuer", os.environ.get("QA_OPENAPI_IDENTITY_ISSUER", ""))
+    cfg["openapi"].setdefault("identity_subject", os.environ.get("QA_OPENAPI_IDENTITY_SUBJECT", ""))
+    cfg["openapi"].setdefault("subject_token_expires_in", int(os.environ.get("QA_OPENAPI_SUBJECT_TOKEN_EXPIRES_IN", "1800")))
+    cfg["openapi"].setdefault("poll_interval", int(os.environ.get("QA_OPENAPI_POLL_INTERVAL", "2")))
+    cfg["openapi"].setdefault("poll_timeout", int(os.environ.get("QA_OPENAPI_POLL_TIMEOUT", "600")))
+    cfg["openapi"].setdefault("recommended_sets", {})
 
     for section in ("skills", "paths", "adapters"):
         for k, v in list(cfg[section].items()):

@@ -453,9 +453,16 @@ def create_task(payload, actor=None):
         raise ValueError("cases.inline 或 cases.path 必须提供一个")
     if not isinstance(cases, list) or not cases:
         raise ValueError("cases 必须是非空数组")
+    qids = [str(c.get("qid") or "").strip() for c in cases if isinstance(c, dict)]
+    if any(not x for x in qids):
+        raise ValueError("用例 qid 不能为空")
+    if len(qids) != len(set(qids)):
+        duplicates = sorted({x for x in qids if qids.count(x) > 1})
+        raise ValueError("用例 qid 重复: %s" % ", ".join(duplicates[:10]))
     case_roles = sorted({str(c.get("assistant_ref") or "").strip() for c in cases
                          if isinstance(c, dict) and str(c.get("assistant_ref") or "").strip()})
-    if len(case_roles) > 1:
+    multi_agent_api = str((payload.get("target") or {}).get("transport") or "").lower() == "personal_agent_api"
+    if len(case_roles) > 1 and not multi_agent_api:
         raise ValueError(
             "一份测试集只能包含一个角色助手，发现多个：%s；请按助手拆成多份测试集"
             % ", ".join(case_roles[:10]))
@@ -485,14 +492,17 @@ def create_task(payload, actor=None):
                 "被测 cURL 缺少 POST .../sessions/{id}/messages 请求；"
                 "请把浏览器里“创建会话”和“发消息”两条 cURL 一起粘贴")
     assistant = target.get("assistant_ref") or ""
-    if not assistant and msg and msg.get("body"):
+    if not multi_agent_api and not assistant and msg and msg.get("body"):
         m = re.search(r'"assistantRef"\s*:\s*"([^"]+)"', msg["body"])
         assistant = m.group(1) if m else ""
-    if case_role and assistant and case_role != assistant:
-        raise ValueError("测试集角色助手（%s）与被测 cURL 中的角色（%s）不一致" % (case_role, assistant))
-    if case_role and not assistant:
-        assistant = case_role
-        payload.setdefault("target", {})["assistant_ref"] = case_role
+    if multi_agent_api:
+        assistant = case_roles[0] if len(case_roles) == 1 else "multi-agent"
+    else:
+        if case_role and assistant and case_role != assistant:
+            raise ValueError("测试集角色助手（%s）与被测 cURL 中的角色（%s）不一致" % (case_role, assistant))
+        if case_role and not assistant:
+            assistant = case_role
+            payload.setdefault("target", {})["assistant_ref"] = case_role
 
     task = {
         "task_id": task_id,
@@ -987,11 +997,6 @@ def _collect(task_id, rd, payload):
             "--run", "--failed"]
     if target.get("assistant_ref"):
         args += ["--assistant-ref", target["assistant_ref"]]
-    if transport == "personal_agent_api":
-        api_cfg = dict(target.get("api") or {})
-        if not api_cfg.get("assistant_ref"):
-            api_cfg["assistant_ref"] = target.get("assistant_ref") or ""
-        args += ["--api-config-json", json.dumps(api_cfg, ensure_ascii=False)]
     p = _script(str(Path(__file__).with_name("run_collect.py")), args, env=cred_env,
                 task_id=task_id, label="collect")
     if p.returncode == 4:

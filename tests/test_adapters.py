@@ -157,8 +157,8 @@ def test_session_ok_reports_403_clearly(monkeypatch):
 def test_personal_agent_ask_one_success(monkeypatch):
     import importlib.util
 
-    path = ROOT / "scripts" / "adapters" / "collector" / "personal_agent.py"
-    spec = importlib.util.spec_from_file_location("personal_agent_probe", path)
+    path = ROOT / "scripts" / "personal_agent_api.py"
+    spec = importlib.util.spec_from_file_location("personal_agent_api_probe", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
 
@@ -193,8 +193,8 @@ def test_personal_agent_ask_one_success(monkeypatch):
 def test_personal_agent_awaiting_not_auto_confirmed(monkeypatch):
     import importlib.util
 
-    path = ROOT / "scripts" / "adapters" / "collector" / "personal_agent.py"
-    spec = importlib.util.spec_from_file_location("personal_agent_probe2", path)
+    path = ROOT / "scripts" / "personal_agent_api.py"
+    spec = importlib.util.spec_from_file_location("personal_agent_api_probe2", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
 
@@ -224,8 +224,8 @@ def test_personal_agent_awaiting_not_auto_confirmed(monkeypatch):
 def test_personal_agent_token_cache_keyed_by_subject_token(monkeypatch):
     import importlib.util
 
-    path = ROOT / "scripts" / "adapters" / "collector" / "personal_agent.py"
-    spec = importlib.util.spec_from_file_location("personal_agent_token_probe", path)
+    path = ROOT / "scripts" / "personal_agent_api.py"
+    spec = importlib.util.spec_from_file_location("personal_agent_api_token_probe", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
 

@@ -318,6 +318,30 @@ def test_collect_passes_personal_api_transport(monkeypatch):
     name, args, env = calls[0]
     assert "run_collect.py" in name
     assert "--transport" in args and args[args.index("--transport") + 1] == "personal_agent_api"
-    assert "--api-config-json" in args
+    assert "--api-config-json" not in args
     assert "QA_COOKIE" not in env or env.get("QA_COOKIE") is None
     store.purge_task(task_id)
+
+
+def test_create_task_rejects_duplicate_qids():
+    import platform_engine as engine
+
+    _ensure_profile()
+    task_id = "duplicate-qid-selftest"
+    store.purge_task(task_id)
+    payload = {
+        "mode": "run_only", "title": "重复题号", "profile": PROFILE_NAME,
+        "target": {"transport": "personal_agent_api", "assistant_ref": "erp-query"},
+        "cases": {"format": "json", "inline": [
+            {"qid": "Q1", "prompt": "一", "assistant_ref": "erp-query"},
+            {"qid": "Q1", "prompt": "二", "assistant_ref": "erp-query"},
+        ]},
+    }
+    try:
+        engine.create_task(payload)
+    except ValueError as e:
+        assert "qid 重复" in str(e)
+    else:
+        raise AssertionError("重复 qid 应拒绝")
+    finally:
+        store.purge_task(task_id)

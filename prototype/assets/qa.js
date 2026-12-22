@@ -5,7 +5,7 @@ import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, r
 import { renderReports, setReportTab, publishTaskReport, revokePublishedReport } from './views/reports.js?v=b3166f9a';
 import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js?v=b3166f9a';
 import { setWizardStep, setMode, uploadCasesFile, confirmCasesPreview, createTask } from './views/wizard.js?v=b3166f9a';
-import { confirmOpenCases, loadOpenAssets, newOpenAgent, onOpenAgentChange, previewOpenPlan, publishOpenPlan, quickOpenSet, saveOpenAgent, saveOpenPlan, saveOpenSet, setOpenAgentTransport, showOpenApiInfo, uploadOpenCases } from './views/openapi.js?v=3804874a';
+import { confirmOpenCases, loadOpenAssets, onOpenAgentChange, onOpenPlanScopeChange, previewOpenPlan, publishOpenPlan, quickOpenSet, saveOpenPlan, saveOpenSet, selectOpenPlan, showOpenApiInfo, uploadOpenCases } from './views/openapi.js?v=df2c396a';
 import { renderAuth, renderSystem, refreshSystem, loginUser, logoutUser, createUser, setUserRole, resetUserPassword, deleteUser } from './views/system.js?v=b3166f9a';
 import { api } from './lib/core.js?v=b3166f9a';
 import { loadPagerPrefs, savePagerPrefs } from './lib/pager.js?v=b3166f9a';
@@ -129,8 +129,8 @@ Object.assign(window,{
   renderTaskDetail,openTaskDetail,closeTaskDetail,
   renderManualReview,saveManualReview,toggleManualReview,
   setWizardStep,setMode,uploadCasesFile,confirmCasesPreview,createTask,
-  confirmOpenCases,loadOpenAssets,newOpenAgent,onOpenAgentChange,previewOpenPlan,publishOpenPlan,
-  quickOpenSet,saveOpenAgent,saveOpenPlan,saveOpenSet,setOpenAgentTransport,showOpenApiInfo,uploadOpenCases,
+  confirmOpenCases,loadOpenAssets,onOpenAgentChange,onOpenPlanScopeChange,previewOpenPlan,publishOpenPlan,
+  quickOpenSet,saveOpenPlan,saveOpenSet,selectOpenPlan,showOpenApiInfo,uploadOpenCases,
   openNewProf,openProf,editProf,closeProf,deleteProf,syncProfMode,saveProf,esc,
   loginUser,logoutUser,createUser,setUserRole,resetUserPassword,deleteUser
 });
