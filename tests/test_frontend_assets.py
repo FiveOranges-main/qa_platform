@@ -189,3 +189,19 @@ def test_curl_fix_card_shows_for_source_session_error():
     text = (ROOT / "prototype" / "assets" / "views" / "detail.js").read_text(encoding="utf-8")
     assert "取数|取数会话|CSRF|source_curl|K3_COOKIE" in text
     assert "setCurlFixKind(sourceFix?'source':'target')" in text
+
+
+def test_openapi_routes_registered():
+    text = (ROOT / "scripts" / "server.py").read_text(encoding="utf-8")
+    assert 'path == "/api/openapi/test-plans"' in text
+    assert 'path.startswith("/api/openapi/test-runs/")' in text
+    assert 'path.startswith("/api/openapi/test-plans/") and path.endswith("/run")' in text
+
+
+def test_openapi_ui_registered():
+    html = (ROOT / "prototype" / "index.html").read_text(encoding="utf-8")
+    assert 'data-v="openapi"' in html
+    assert 'id="v-openapi"' in html
+    qa = (ROOT / "prototype" / "assets" / "qa.js").read_text(encoding="utf-8")
+    assert "'openapi'" in qa
+    assert "loadOpenAssets" in qa

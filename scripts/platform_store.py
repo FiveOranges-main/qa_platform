@@ -162,6 +162,80 @@ _SQLITE_SCHEMA = [
       temperature INTEGER,
       created_at TEXT NOT NULL
     )""",
+    """CREATE TABLE IF NOT EXISTS agents(
+      agent_id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      assistant_ref TEXT,
+      status TEXT DEFAULT 'enabled',
+      payload TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      owner TEXT DEFAULT 'local'
+    )""",
+    """CREATE TABLE IF NOT EXISTS test_sets(
+      set_id TEXT PRIMARY KEY,
+      agent_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT,
+      status TEXT DEFAULT 'enabled',
+      version INTEGER DEFAULT 1,
+      payload TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      owner TEXT DEFAULT 'local'
+    )""",
+    """CREATE TABLE IF NOT EXISTS test_cases(
+      case_id TEXT PRIMARY KEY,
+      set_id TEXT NOT NULL,
+      agent_id TEXT NOT NULL,
+      qid TEXT NOT NULL,
+      prompt TEXT,
+      payload TEXT,
+      tags TEXT,
+      priority TEXT,
+      enabled INTEGER DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS test_plans(
+      plan_id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      agent_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      status TEXT DEFAULT 'draft',
+      version INTEGER DEFAULT 1,
+      payload TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      owner TEXT DEFAULT 'local'
+    )""",
+    """CREATE TABLE IF NOT EXISTS test_plan_versions(
+      plan_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      payload TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      created_by TEXT,
+      PRIMARY KEY(plan_id, version)
+    )""",
+    """CREATE TABLE IF NOT EXISTS test_runs(
+      run_id TEXT PRIMARY KEY,
+      plan_id TEXT NOT NULL,
+      plan_version INTEGER NOT NULL,
+      task_id TEXT,
+      state TEXT NOT NULL,
+      report_path TEXT,
+      request_id TEXT,
+      payload TEXT,
+      error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      owner TEXT DEFAULT 'local'
+    )""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_test_sets_agent_name ON test_sets(agent_id,name)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_test_cases_set_qid ON test_cases(set_id,qid)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_test_plans_agent_name ON test_plans(agent_id,name)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_test_runs_request_id ON test_runs(request_id) WHERE request_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS idx_test_runs_plan ON test_runs(plan_id,created_at)",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_request_id ON tasks(request_id) WHERE request_id IS NOT NULL",
 ]
 
@@ -242,6 +316,80 @@ _PG_SCHEMA = [
       temperature INTEGER,
       created_at TEXT NOT NULL
     )""",
+    """CREATE TABLE IF NOT EXISTS agents(
+      agent_id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      assistant_ref TEXT,
+      status TEXT DEFAULT 'enabled',
+      payload TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      owner TEXT DEFAULT 'local'
+    )""",
+    """CREATE TABLE IF NOT EXISTS test_sets(
+      set_id TEXT PRIMARY KEY,
+      agent_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT,
+      status TEXT DEFAULT 'enabled',
+      version INTEGER DEFAULT 1,
+      payload TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      owner TEXT DEFAULT 'local'
+    )""",
+    """CREATE TABLE IF NOT EXISTS test_cases(
+      case_id TEXT PRIMARY KEY,
+      set_id TEXT NOT NULL,
+      agent_id TEXT NOT NULL,
+      qid TEXT NOT NULL,
+      prompt TEXT,
+      payload TEXT,
+      tags TEXT,
+      priority TEXT,
+      enabled INTEGER DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS test_plans(
+      plan_id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      agent_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      status TEXT DEFAULT 'draft',
+      version INTEGER DEFAULT 1,
+      payload TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      owner TEXT DEFAULT 'local'
+    )""",
+    """CREATE TABLE IF NOT EXISTS test_plan_versions(
+      plan_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      payload TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      created_by TEXT,
+      PRIMARY KEY(plan_id, version)
+    )""",
+    """CREATE TABLE IF NOT EXISTS test_runs(
+      run_id TEXT PRIMARY KEY,
+      plan_id TEXT NOT NULL,
+      plan_version INTEGER NOT NULL,
+      task_id TEXT,
+      state TEXT NOT NULL,
+      report_path TEXT,
+      request_id TEXT,
+      payload TEXT,
+      error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      owner TEXT DEFAULT 'local'
+    )""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_test_sets_agent_name ON test_sets(agent_id,name)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_test_cases_set_qid ON test_cases(set_id,qid)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_test_plans_agent_name ON test_plans(agent_id,name)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_test_runs_request_id ON test_runs(request_id) WHERE request_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS idx_test_runs_plan ON test_runs(plan_id,created_at)",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_request_id ON tasks(request_id) WHERE request_id IS NOT NULL",
 ]
 
@@ -534,6 +682,245 @@ def latest_baseline(profile, target, exclude_task):
         if r["qid"] not in out:
             out[r["qid"]] = json.loads(r["payload"])
     return out
+
+
+def _json_dump(value):
+    return json.dumps(value or {}, ensure_ascii=False)
+
+
+def save_agent(agent_id, name, assistant_ref="", status="enabled", payload=None, owner="local"):
+    stamp = now()
+    columns = ("agent_id", "name", "assistant_ref", "status", "payload", "created_at", "updated_at", "owner")
+    values = (agent_id, name, assistant_ref or "", status or "enabled", _json_dump(payload), stamp, stamp, owner or "local")
+    with _LOCK, connect() as conn:
+        _upsert(conn, "agents", columns, values, "agent_id")
+    return get_agent(agent_id)
+
+
+def get_agent(agent_id):
+    with _LOCK, connect() as conn:
+        return _row(_execute(conn, "SELECT * FROM agents WHERE agent_id=?", (agent_id,)).fetchone())
+
+
+def list_agents(status=None):
+    with _LOCK, connect() as conn:
+        if status:
+            rows = _execute(conn, "SELECT * FROM agents WHERE status=? ORDER BY name", (status,)).fetchall()
+        else:
+            rows = _execute(conn, "SELECT * FROM agents ORDER BY name").fetchall()
+    return [_row(r) for r in rows]
+
+
+def save_test_set(set_id, agent_id, name, description="", status="enabled", version=1,
+                  payload=None, owner="local"):
+    stamp = now()
+    columns = ("set_id", "agent_id", "name", "description", "status", "version",
+               "payload", "created_at", "updated_at", "owner")
+    values = (set_id, agent_id, name, description or "", status or "enabled", int(version or 1),
+              _json_dump(payload), stamp, stamp, owner or "local")
+    with _LOCK, connect() as conn:
+        _upsert(conn, "test_sets", columns, values, "set_id")
+    return get_test_set(set_id)
+
+
+def get_test_set(set_id):
+    with _LOCK, connect() as conn:
+        return _row(_execute(conn, "SELECT * FROM test_sets WHERE set_id=?", (set_id,)).fetchone())
+
+
+def list_test_sets(agent_id=None, status=None):
+    sql, params = "SELECT * FROM test_sets WHERE 1=1", []
+    if agent_id:
+        sql += " AND agent_id=?"
+        params.append(agent_id)
+    if status:
+        sql += " AND status=?"
+        params.append(status)
+    sql += " ORDER BY name"
+    with _LOCK, connect() as conn:
+        rows = _execute(conn, sql, tuple(params)).fetchall()
+    return [_row(r) for r in rows]
+
+
+def save_test_case(set_id, agent_id, qid, case=None, tags=None, priority="", enabled=True):
+    stamp = now()
+    case_id = "%s::%s" % (set_id, qid)
+    payload = case if case is not None else {}
+    tag_text = _json_dump(tags or [])
+    with _LOCK, connect() as conn:
+        row = _execute(conn, "SELECT created_at FROM test_cases WHERE case_id=?", (case_id,)).fetchone()
+        created = row["created_at"] if row else stamp
+        columns = ("case_id", "set_id", "agent_id", "qid", "prompt", "payload", "tags",
+                   "priority", "enabled", "created_at", "updated_at")
+        values = (case_id, set_id, agent_id, qid, str((case or {}).get("prompt") or ""),
+                  _json_dump(payload), tag_text, priority or "", 1 if enabled else 0,
+                  created, stamp)
+        _upsert(conn, "test_cases", columns, values, "case_id")
+    return get_test_case(case_id)
+
+
+def get_test_case(case_id):
+    with _LOCK, connect() as conn:
+        return _row(_execute(conn, "SELECT * FROM test_cases WHERE case_id=?", (case_id,)).fetchone())
+
+
+def list_test_cases(set_id=None, agent_id=None, enabled_only=False):
+    sql, params = "SELECT * FROM test_cases WHERE 1=1", []
+    if set_id:
+        sql += " AND set_id=?"
+        params.append(set_id)
+    if agent_id:
+        sql += " AND agent_id=?"
+        params.append(agent_id)
+    if enabled_only:
+        sql += " AND enabled=1"
+    sql += " ORDER BY set_id,qid"
+    with _LOCK, connect() as conn:
+        rows = _execute(conn, sql, tuple(params)).fetchall()
+    out = []
+    for r in rows:
+        d = _row(r)
+        try:
+            d["tags"] = json.loads(d.get("tags") or "[]")
+        except ValueError:
+            d["tags"] = []
+        out.append(d)
+    return out
+
+
+def save_test_plan(plan_id, name, agent_id, plan_type, status="draft", version=1,
+                   payload=None, owner="local"):
+    stamp = now()
+    columns = ("plan_id", "name", "agent_id", "type", "status", "version",
+               "payload", "created_at", "updated_at", "owner")
+    values = (plan_id, name, agent_id, plan_type, status or "draft", int(version or 1),
+              _json_dump(payload), stamp, stamp, owner or "local")
+    with _LOCK, connect() as conn:
+        _upsert(conn, "test_plans", columns, values, "plan_id")
+    return get_test_plan(plan_id)
+
+
+def get_test_plan(plan_id):
+    with _LOCK, connect() as conn:
+        return _row(_execute(conn, "SELECT * FROM test_plans WHERE plan_id=?", (plan_id,)).fetchone())
+
+
+def list_test_plans(agent_id=None, status=None):
+    sql, params = "SELECT * FROM test_plans WHERE 1=1", []
+    if agent_id:
+        sql += " AND agent_id=?"
+        params.append(agent_id)
+    if status:
+        sql += " AND status=?"
+        params.append(status)
+    sql += " ORDER BY name"
+    with _LOCK, connect() as conn:
+        rows = _execute(conn, sql, tuple(params)).fetchall()
+    return [_row(r) for r in rows]
+
+
+def save_plan_version(plan_id, version, payload, created_by="local"):
+    version = int(version)
+    stamp = now()
+    with _LOCK, connect() as conn:
+        row = _execute(conn,
+                       "SELECT created_at FROM test_plan_versions WHERE plan_id=? AND version=?",
+                       (plan_id, version)).fetchone()
+        if row:
+            _execute(conn,
+                     "UPDATE test_plan_versions SET payload=?, created_by=? WHERE plan_id=? AND version=?",
+                     (_json_dump(payload), created_by or "local", plan_id, version))
+        else:
+            _execute(conn,
+                     "INSERT INTO test_plan_versions(plan_id,version,payload,created_at,created_by) "
+                     "VALUES(?,?,?,?,?)",
+                     (plan_id, version, _json_dump(payload), stamp, created_by or "local"))
+    return get_plan_version(plan_id, version)
+
+
+def get_plan_version(plan_id, version):
+    with _LOCK, connect() as conn:
+        return _row(_execute(
+            conn, "SELECT * FROM test_plan_versions WHERE plan_id=? AND version=?",
+            (plan_id, int(version))).fetchone())
+
+
+def save_test_run(run_id, plan_id, plan_version, state, task_id=None, report_path=None,
+                  request_id=None, payload=None, error=None, owner="local"):
+    stamp = now()
+    columns = ("run_id", "plan_id", "plan_version", "task_id", "state", "report_path",
+               "request_id", "payload", "error", "created_at", "updated_at", "owner")
+    values = (run_id, plan_id, int(plan_version), task_id or "", state, report_path or "",
+              request_id or "", _json_dump(payload), error or "", stamp, stamp, owner or "local")
+    with _LOCK, connect() as conn:
+        _upsert(conn, "test_runs", columns, values, "run_id")
+    return get_test_run(run_id)
+
+
+def get_test_run(run_id):
+    with _LOCK, connect() as conn:
+        return _row(_execute(conn, "SELECT * FROM test_runs WHERE run_id=?", (run_id,)).fetchone())
+
+
+def find_test_run_by_request_id(request_id):
+    if not request_id:
+        return None
+    with _LOCK, connect() as conn:
+        return _row(_execute(
+            conn, "SELECT * FROM test_runs WHERE request_id=?", (request_id,)).fetchone())
+
+
+def update_test_run(run_id, **fields):
+    allowed = ("state", "task_id", "report_path", "payload", "error")
+    updates, params = [], []
+    for key in allowed:
+        if key in fields and fields[key] is not None:
+            value = _json_dump(fields[key]) if key == "payload" else fields[key]
+            updates.append("%s=?" % key)
+            params.append(value)
+    if not updates:
+        return get_test_run(run_id)
+    updates.append("updated_at=?")
+    params.append(now())
+    params.append(run_id)
+    with _LOCK, connect() as conn:
+        _execute(conn, "UPDATE test_runs SET %s WHERE run_id=?" % ",".join(updates), tuple(params))
+    return get_test_run(run_id)
+
+
+def list_test_runs(plan_id=None, state=None, limit=100):
+    sql, params = "SELECT * FROM test_runs WHERE 1=1", []
+    if plan_id:
+        sql += " AND plan_id=?"
+        params.append(plan_id)
+    if state:
+        sql += " AND state=?"
+        params.append(state)
+    sql += " ORDER BY created_at DESC LIMIT ?"
+    params.append(int(limit or 100))
+    with _LOCK, connect() as conn:
+        rows = _execute(conn, sql, tuple(params)).fetchall()
+    return [_row(r) for r in rows]
+
+
+def delete_agent(agent_id):
+    with _LOCK, connect() as conn:
+        _execute(conn, "DELETE FROM test_cases WHERE agent_id=?", (agent_id,))
+        _execute(conn, "DELETE FROM test_sets WHERE agent_id=?", (agent_id,))
+        _execute(conn, "DELETE FROM test_plans WHERE agent_id=?", (agent_id,))
+        _execute(conn, "DELETE FROM agents WHERE agent_id=?", (agent_id,))
+
+
+def delete_test_set(set_id):
+    with _LOCK, connect() as conn:
+        _execute(conn, "DELETE FROM test_cases WHERE set_id=?", (set_id,))
+        _execute(conn, "DELETE FROM test_sets WHERE set_id=?", (set_id,))
+
+
+def delete_test_plan(plan_id):
+    with _LOCK, connect() as conn:
+        _execute(conn, "DELETE FROM test_plan_versions WHERE plan_id=?", (plan_id,))
+        _execute(conn, "DELETE FROM test_plans WHERE plan_id=?", (plan_id,))
 
 
 def save_model_run(task_id, meta):

@@ -367,6 +367,37 @@ bash ${DEPLOY_DIR:-/data/qa_platform}/scripts/deploy.sh "$WEB_IMAGE" "$API_IMAGE
 
 ---
 
+## 4.1 开放测试接口（plan_id）
+
+平台支持外部平台通过内置测试计划触发测试。外部平台不上传用例或测试计划，只传 `plan_id`。
+
+```text
+GET  /api/openapi/test-plans                    获取已启用测试计划
+POST /api/openapi/test-plans/{plan_id}/run      触发测试，返回 run_id
+GET  /api/openapi/test-runs/{run_id}            查询运行状态与 HTML 报告链接
+```
+
+请求触发示例：
+
+```json
+{"request_id": "external-001"}
+```
+
+返回示例：
+
+```json
+{
+  "run_id": "run_xxx",
+  "plan_id": "smoke-agent-a",
+  "plan_version": 1,
+  "state": "CREATED",
+  "case_count": 4,
+  "report_url": "/tasks/run_xxx/report"
+}
+```
+
+标准测试集按 Agent 的功能域建立，例如“基础查询集 / 订单履约集 / 采购付款集 / BOM 集”。冒烟、回归属于测试计划策略：冒烟从每个测试集挑 1 条，回归覆盖选中测试集的全部用例。
+
 ## 5. 快速创建任务
 
 ### 5.0 测试用例集：上传 Excel

@@ -21,6 +21,7 @@ from platform_config import load_config, project_root, run_dir
 from xlsx_cases import parse_xlsx_cases
 import platform_engine as engine
 import platform_store as store
+import openapi_engine
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "QAPlatform/1.0"
@@ -80,6 +81,14 @@ class Handler(BaseHTTPRequestHandler):
         return getattr(self, "actor", None) or {
             "username": "local", "role": "admin", "source": "local"}
 
+    def _query_one(self, query, key):
+        values = parse_qs(query or "").get(key) or []
+        return values[0] if values else ""
+
+    def _require_admin(self):
+        if (self._current_actor() or {}).get("role") != "admin":
+            raise PermissionError("需要管理员权限")
+
     def _require_task(self, task_id, write=False):
         row = store.get_task(task_id)
         if not engine.can_access_task(row, self._current_actor(), write=write):
@@ -125,6 +134,10 @@ class Handler(BaseHTTPRequestHandler):
             return True
         if path in ("/api/tasks", "/tasks", "/api/cases/import", "/cases/import"):
             return True
+        if path.startswith("/api/openapi/"):
+            if path.endswith("/run"):
+                return True
+            return False
         if path in ("/api/tasks/batch", "/tasks/batch"):
             action = str((body or {}).get("action") or "")
             return action in ("cancel", "resume", "rerun")
@@ -219,6 +232,29 @@ class Handler(BaseHTTPRequestHandler):
                     "worker": worker,
                     "adapters": engine.adapter_status(),
                 })
+            if path == "/api/openapi/test-plans":
+                if self._query_one(parts.query, "all") in ("1", "true", "yes"):
+                    self._require_admin()
+                    return self._json(200, openapi_engine.list_all_plans())
+                return self._json(200, openapi_engine.list_public_plans())
+            if path.startswith("/api/openapi/test-runs/"):
+                run_id = path.split("/")[-1]
+                return self._json(200, openapi_engine.get_run(run_id))
+            if path in ("/api/openapi/agents", "/api/openapi/test-sets",
+                        "/api/openapi/test-cases") or path.startswith("/api/openapi/test-plans/"):
+                self._require_admin()
+                if path == "/api/openapi/agents":
+                    return self._json(200, openapi_engine.list_agents())
+                if path == "/api/openapi/test-sets":
+                    return self._json(200, openapi_engine.list_test_sets())
+                if path == "/api/openapi/test-cases":
+                    return self._json(200, openapi_engine.list_test_cases(
+                        set_id=self._query_one(parts.query, "set_id"),
+                        agent_id=self._query_one(parts.query, "agent_id"),
+                        enabled_only=False))
+                if path.endswith("/preview"):
+                    plan_id = path.split("/")[-2]
+                    return self._json(200, openapi_engine.preview_plan(plan_id))
             if path in ("/api/bootstrap", "/bootstrap"):
                 data = engine.bootstrap_view(self._current_actor())
                 data["auth"] = self._auth_info(parts.query)
@@ -404,6 +440,34 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"error": "Excel 内容的 base64 编码无效"})
                 try:
                     return self._json(200, parse_xlsx_cases(raw, body.get("filename", "")))
+                except ValueError as e:
+                    return self._json(400, {"error": str(e)})
+            if path.startswith("/api/openapi/"):
+                try:
+                    actor = self._current_actor()
+                    if path == "/api/openapi/agents":
+                        self._require_admin()
+                        return self._json(200, openapi_engine.save_agent(body, actor))
+                    if path == "/api/openapi/test-sets":
+                        self._require_admin()
+                        return self._json(200, openapi_engine.save_test_set(body, actor))
+                    if path.startswith("/api/openapi/test-sets/") and path.endswith("/cases"):
+                        self._require_admin()
+                        set_id = path.split("/")[-2]
+                        return self._json(200, openapi_engine.import_test_cases(
+                            set_id, body.get("cases") or [], actor))
+                    if path == "/api/openapi/test-plans":
+                        self._require_admin()
+                        return self._json(200, openapi_engine.save_test_plan(body, actor))
+                    if path.startswith("/api/openapi/test-plans/") and path.endswith("/publish"):
+                        self._require_admin()
+                        plan_id = path.split("/")[-2]
+                        return self._json(200, openapi_engine.publish_test_plan(plan_id, actor))
+                    if path.startswith("/api/openapi/test-plans/") and path.endswith("/run"):
+                        plan_id = path.split("/")[-2]
+                        return self._json(202, openapi_engine.run_plan(plan_id, body, actor))
+                except PermissionError as e:
+                    return self._json(403, {"error": str(e)})
                 except ValueError as e:
                     return self._json(400, {"error": str(e)})
             if path in ("/api/reports/publish", "/reports/publish"):

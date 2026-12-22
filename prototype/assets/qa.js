@@ -5,6 +5,7 @@ import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, r
 import { renderReports, setReportTab, publishTaskReport, revokePublishedReport } from './views/reports.js?v=b3166f9a';
 import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js?v=b3166f9a';
 import { setWizardStep, setMode, uploadCasesFile, confirmCasesPreview, createTask } from './views/wizard.js?v=b3166f9a';
+import { loadOpenAssets, previewOpenPlan, publishOpenPlan, saveOpenAgent, saveOpenPlan, saveOpenSet, uploadOpenCases } from './views/openapi.js?v=12c5c6ca';
 import { renderAuth, renderSystem, refreshSystem, loginUser, logoutUser, createUser, setUserRole, resetUserPassword, deleteUser } from './views/system.js?v=b3166f9a';
 import { api } from './lib/core.js?v=b3166f9a';
 import { loadPagerPrefs, savePagerPrefs } from './lib/pager.js?v=b3166f9a';
@@ -40,7 +41,7 @@ function startLiveRefresh(){
   S.REFRESH_TIMER=setInterval(refreshLive,15000);
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLive()});
-function go(view){coreGo(view);if(view==='system')refreshSystem()}
+function go(view){coreGo(view);if(view==='system')refreshSystem();if(view==='openapi')loadOpenAssets()}
 function renderTaskCenterFiltered(){
   S.PAGE.tasks.page=1;
   S.SELECTED_TASKS.clear();
@@ -113,7 +114,7 @@ window.addEventListener('DOMContentLoaded',boot);
 window.addEventListener('hashchange',()=>routeFromHash());
 function routeFromHash(){
   const view=location.hash.slice(1);
-  if(['dash','tasks','report','profile','new','system'].includes(view))go(view);
+  if(['dash','tasks','report','profile','new','openapi','system'].includes(view))go(view);
 }
 routeFromHash();
 
@@ -128,6 +129,7 @@ Object.assign(window,{
   renderTaskDetail,openTaskDetail,closeTaskDetail,
   renderManualReview,saveManualReview,toggleManualReview,
   setWizardStep,setMode,uploadCasesFile,confirmCasesPreview,createTask,
+  loadOpenAssets,previewOpenPlan,publishOpenPlan,saveOpenAgent,saveOpenPlan,saveOpenSet,uploadOpenCases,
   openNewProf,openProf,editProf,closeProf,deleteProf,syncProfMode,saveProf,esc,
   loginUser,logoutUser,createUser,setUserRole,resetUserPassword,deleteUser
 });

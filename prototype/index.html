@@ -22,6 +22,7 @@
   <div class="nav-t">配置</div>
   <nav class="nav">
     <a data-v="profile"><span class="ic">◇</span>判卷标准</a>
+    <a data-v="openapi"><span class="ic">◈</span>开放测试</a>
     <a data-v="new"><span class="ic">＋</span>新建任务</a>
     <a data-v="system"><span class="ic">⚙</span>权限与审计</a>
   </nav>
@@ -266,6 +267,57 @@
     </div>
   </div>
 </div>
+
+<section class="view" id="v-openapi">
+  <div class="page-head"><div><h1>开放测试</h1><p class="sub">维护按 Agent 划分的功能域标准测试集与内置测试计划，供外部平台通过 plan_id 调用</p></div></div>
+  <div id="openapiMsg" class="status-banner">加载中…</div>
+  <div class="card">
+    <h3>Agent</h3>
+    <div class="form-grid">
+      <div><label>Agent ID（留空自动生成）</label><input id="oaAgentId" placeholder="agent-erp"></div>
+      <div><label>名称</label><input id="oaAgentName" placeholder="ERP 问答 Agent"></div>
+      <div><label>assistantRef</label><input id="oaAssistantRef" placeholder="erp-query"></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:10px"><button class="btn" onclick="saveOpenAgent(this)">保存 Agent</button><button class="btn ghost" onclick="loadOpenAssets()">刷新</button></div>
+    <div id="oaAgents" class="muted" style="margin-top:10px">加载中…</div>
+  </div>
+  <div class="card">
+    <h3>功能域标准测试集</h3>
+    <div class="form-grid">
+      <div><label>Agent</label><select id="oaSetAgent"></select></div>
+      <div><label>测试集名称</label><input id="oaSetName" placeholder="基础查询集 / 订单履约集 / BOM 集"></div>
+      <div><label>描述</label><input id="oaSetDesc" placeholder="可选"></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:10px"><button class="btn" onclick="saveOpenSet(this)">保存测试集</button></div>
+    <div id="oaSets" class="muted" style="margin-top:10px">加载中…</div>
+  </div>
+  <div class="card">
+    <h3>测试集用例 Excel</h3>
+    <div class="form-grid">
+      <div><label>测试集</label><select id="oaCaseSet"></select></div>
+      <div><label>Excel 文件</label><input id="oaCasesFile" type="file" accept=".xlsx"></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:10px"><button class="btn" onclick="uploadOpenCases()">导入用例</button><span class="hint" id="oaCasesMsg"></span></div>
+  </div>
+  <div class="card">
+    <h3>测试计划</h3>
+    <div class="form-grid">
+      <div><label>计划 ID（留空自动生成）</label><input id="oaPlanId" placeholder="smoke-agent-a"></div>
+      <div><label>计划名称</label><input id="oaPlanName" placeholder="Agent A 冒烟测试"></div>
+      <div><label>Agent</label><select id="oaPlanAgent"></select></div>
+      <div><label>类型</label><select id="oaPlanType"><option value="smoke">冒烟</option><option value="regression">回归</option></select></div>
+    </div>
+    <div class="fld" style="margin-top:10px"><label>选择标准测试集（每行一个 set_id）</label><textarea id="oaPlanSets" placeholder="set_basic&#10;set_order"></textarea></div>
+    <div class="fld"><label>判卷标准</label><input id="oaPlanProfile" value="customer-faq-v5"></div>
+    <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">
+      <button class="btn" onclick="saveOpenPlan(this)">保存计划</button>
+      <button class="btn ghost" onclick="publishOpenPlan()">发布版本</button>
+      <button class="btn ghost" onclick="previewOpenPlan()">预览用例</button>
+    </div>
+    <pre id="oaPlanPreview" class="code" style="display:none;margin-top:10px;max-height:260px;overflow:auto"></pre>
+    <div id="oaPlans" class="muted" style="margin-top:10px">加载中…</div>
+  </div>
+</section>
 
 <section class="view" id="v-new">
   <div class="page-head"><div><h1>新建任务</h1><p class="sub">四步完成配置，系统会自动处理其余参数</p></div><div class="sp"></div><button class="btn ghost" onclick="go('tasks')">返回任务中心</button></div>
