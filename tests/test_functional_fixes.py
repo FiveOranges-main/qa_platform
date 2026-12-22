@@ -112,3 +112,39 @@ def test_worker_status_shape():
     import platform_engine as engine
     status = engine.worker_status()
     assert set(status) == {"alive", "queued", "running"}
+
+
+def test_run_collect_dispatches_personal_agent(tmp_path, monkeypatch):
+    import json
+    import sys
+    import run_collect
+
+    rd = tmp_path
+    curl = rd / "curl.txt"
+    curl.write_text("curl", encoding="utf-8")
+    cases = rd / "cases.json"
+    cases.write_text(json.dumps([{"qid": "Q1", "prompt": "问题"}], ensure_ascii=False), encoding="utf-8")
+    out = rd / "progress.json"
+    calls = []
+
+    def fake_call(cmd, env=None):
+        calls.append((cmd, env))
+        return 0
+
+    monkeypatch.setattr(run_collect.subprocess, "call", fake_call)
+    monkeypatch.setattr(run_collect, "adapter_script", lambda name, group: name)
+
+    sys.argv = [
+        "run_collect.py", "--transport", "personal_agent_api",
+        "--api-config-json", json.dumps({"base_url": "https://onto.example",
+                                         "assistant_ref": "erp-query"}),
+        "--out", str(out), "--cases", str(cases), "--run", "--assistant-ref", "erp-query"]
+    try:
+        run_collect.main()
+    except SystemExit as e:
+        assert e.code == 0
+    assert calls
+    assert "personal_agent.py" in calls[0][0]
+    cfg = json.loads((rd / "collect_config.json").read_text(encoding="utf-8"))
+    assert cfg["transport"] == "personal_agent_api"
+    assert cfg["api"]["assistant_ref"] == "erp-query"

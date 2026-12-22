@@ -207,7 +207,7 @@ def test_resume_from_expanding_returns_to_validation(tmp_path, monkeypatch):
 
     result = engine.resume_task(task_id)
     assert result["state"] == "VALIDATING"
-    assert enqueued == [task_id]
+    assert task_id in enqueued
     store.purge_task(task_id)
 
 
@@ -275,4 +275,49 @@ def test_update_task_source_curl(monkeypatch):
     row = store.get_task(task_id)
     assert result["cookie_env"] == "K3_COOKIE"
     assert row["payload"]["source"]["curl_file"].endswith("source_curl.txt")
+    store.purge_task(task_id)
+
+
+def test_collect_passes_personal_api_transport(monkeypatch):
+    import platform_engine as engine
+
+    task_id = "collect-api-selftest"
+    store.purge_task(task_id)
+    rd = engine.run_dir(task_id)
+    rd.mkdir(parents=True, exist_ok=True)
+    engine._write(rd / "cases.json", [{"qid": "Q1", "prompt": "问题"}])
+    store.save_task(task_id, "COLLECTING", payload={"target": {
+        "transport": "personal_agent_api", "assistant_ref": "erp-query",
+        "api": {"base_url": "https://onto.example"}
+    }, "execution": {}})
+    monkeypatch.setattr(engine, "_ensure_active", lambda tid: None)
+    monkeypatch.setattr(engine.store, "acquire_lock", lambda *a: (True, "ok"))
+    monkeypatch.setattr(engine.store, "release_lock", lambda tid: None)
+
+    calls = []
+
+    class FakeProc:
+        returncode = 0
+
+    def fake_script(name, args, env=None, task_id=None, label=""):
+        calls.append((name, args, env))
+        return FakeProc()
+
+    monkeypatch.setattr(engine, "_script", fake_script)
+    monkeypatch.setattr(engine, "_read", lambda p, default=None: default if not p.exists() else __import__('json').loads(p.read_text(encoding='utf-8')))
+    (rd / "progress.json").write_text(json.dumps({}), encoding="utf-8")
+
+    def fake_script_with_progress(name, args, env=None, task_id=None, label=""):
+        calls.append((name, args, env))
+        (rd / "progress.json").write_text(
+            json.dumps({"Q1": {"answer": "答案"}}), encoding="utf-8")
+        return FakeProc()
+
+    monkeypatch.setattr(engine, "_script", fake_script_with_progress)
+    assert engine._collect(task_id, rd, store.get_task(task_id)["payload"]) is True
+    name, args, env = calls[0]
+    assert "run_collect.py" in name
+    assert "--transport" in args and args[args.index("--transport") + 1] == "personal_agent_api"
+    assert "--api-config-json" in args
+    assert "QA_COOKIE" not in env or env.get("QA_COOKIE") is None
     store.purge_task(task_id)

@@ -152,3 +152,98 @@ def test_session_ok_reports_403_clearly(monkeypatch):
     assert ok is False
     assert "HTTP 403" in detail
     assert "重新粘贴取数 cURL" in detail
+
+
+def test_personal_agent_ask_one_success(monkeypatch):
+    import importlib.util
+
+    path = ROOT / "scripts" / "adapters" / "collector" / "personal_agent.py"
+    spec = importlib.util.spec_from_file_location("personal_agent_probe", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    class FakeToken:
+        def get(self, force=False):
+            return "token"
+
+    responses = []
+
+    def fake_http_json(method, url, headers, body=None, timeout=40):
+        responses.append((method, url, body))
+        if url.endswith("/oauth/token"):
+            return {"code": "ok", "data": {"access_token": "token", "expires_in": 900}}
+        if url.endswith("/conversations"):
+            return {"code": "ok", "data": {"id": "conv1"}}
+        if url.endswith("/runs"):
+            return {"code": "ok", "data": {"id": "run1"}}
+        if "/runs/run1" in url:
+            return {"code": "ok", "data": {"status": "succeeded", "awaiting": None,
+                                           "conversation_id": "conv1",
+                                           "result": {"answer": "正式 API 答案"}}}
+        raise AssertionError(url)
+
+    monkeypatch.setattr(mod, "http_json", fake_http_json)
+    answer, meta = mod.ask_one({"base_url": "https://onto.example", "poll_interval": 1},
+                               "erp-query", "问题", "Q1", FakeToken())
+    assert answer == "正式 API 答案"
+    assert meta["status"] == "succeeded"
+    assert any(u.endswith("/conversations/run1") is False for _, u, _ in responses)
+
+
+def test_personal_agent_awaiting_not_auto_confirmed(monkeypatch):
+    import importlib.util
+
+    path = ROOT / "scripts" / "adapters" / "collector" / "personal_agent.py"
+    spec = importlib.util.spec_from_file_location("personal_agent_probe2", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    class FakeToken:
+        def get(self, force=False):
+            return "token"
+
+    def fake_http_json(method, url, headers, body=None, timeout=40):
+        if url.endswith("/conversations"):
+            return {"code": "ok", "data": {"id": "conv1"}}
+        if url.endswith("/runs"):
+            return {"code": "ok", "data": {"id": "run1"}}
+        if "/runs/run1" in url:
+            return {"code": "ok", "data": {"status": "succeeded", "awaiting": "confirmation",
+                                           "result": {"answer": "预览"}}}
+        raise AssertionError(url)
+
+    monkeypatch.setattr(mod, "http_json", fake_http_json)
+    try:
+        mod.ask_one({"base_url": "https://onto.example"}, "erp-query", "问题", "Q1", FakeToken())
+    except mod.ApiError as e:
+        assert e.code == "AWAITING_CONFIRMATION"
+    else:
+        raise AssertionError("awaiting 应抛错，不能自动确认")
+
+
+def test_personal_agent_token_cache_keyed_by_subject_token(monkeypatch):
+    import importlib.util
+
+    path = ROOT / "scripts" / "adapters" / "collector" / "personal_agent.py"
+    spec = importlib.util.spec_from_file_location("personal_agent_token_probe", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    monkeypatch.setenv("PA_CLIENT_ID", "id")
+    monkeypatch.setenv("PA_CLIENT_SECRET", "secret")
+    monkeypatch.setenv("PA_SUBJECT_TOKEN", "token-a")
+    calls = []
+
+    def fake_http_json(method, url, headers, body=None, timeout=40):
+        calls.append(body["subject_token"])
+        return {"code": "ok", "data": {"access_token": "delegated", "expires_in": 900}}
+
+    monkeypatch.setattr(mod, "http_json", fake_http_json)
+    provider = mod.TokenProvider({"principal_ref": "qa", "base_url": "https://x"})
+    assert provider.get() == "delegated"
+    assert provider.get() == "delegated"
+    assert calls == ["token-a"]
+
+    monkeypatch.setenv("PA_SUBJECT_TOKEN", "token-b")
+    assert provider.get() == "delegated"
+    assert calls == ["token-a", "token-b"]

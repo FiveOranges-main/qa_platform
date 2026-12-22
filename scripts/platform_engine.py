@@ -954,9 +954,10 @@ def _collect(task_id, rd, payload):
         store.event(task_id, "COLLECTING", "collect_skipped", "采集已全部完成，直接进入判读")
         return True
     target = payload.get("target") or {}
+    transport = str(target.get("transport") or "browser_curl").lower()
     cookie_env = target.get("cookie_env") or "QA_COOKIE"
     cred_env = credential_store.env_for(cookie_env, target.get("credential_id") or task_id)
-    if not cred_env.get(cookie_env) and not os.environ.get(cookie_env):
+    if transport != "personal_agent_api" and not cred_env.get(cookie_env) and not os.environ.get(cookie_env):
         raise PipelinePause("未找到 Cookie：请粘贴带登录态的 cURL，或设置 %s" % cookie_env)
     row = store.get_task(task_id)
     account = row["account"] if row else cookie_env
@@ -975,6 +976,7 @@ def _collect(task_id, rd, payload):
         time.sleep(min(2, lock_wait or 1))
     exec_cfg = payload.get("execution") or {}
     args = ["--curl-file", target.get("curl_file", ""),
+            "--transport", transport,
             "--out", rd / "progress.json",
             "--cases", rd / "cases.json",
             "--cookie-env", cookie_env,
@@ -985,6 +987,11 @@ def _collect(task_id, rd, payload):
             "--run", "--failed"]
     if target.get("assistant_ref"):
         args += ["--assistant-ref", target["assistant_ref"]]
+    if transport == "personal_agent_api":
+        api_cfg = dict(target.get("api") or {})
+        if not api_cfg.get("assistant_ref"):
+            api_cfg["assistant_ref"] = target.get("assistant_ref") or ""
+        args += ["--api-config-json", json.dumps(api_cfg, ensure_ascii=False)]
     p = _script(str(Path(__file__).with_name("run_collect.py")), args, env=cred_env,
                 task_id=task_id, label="collect")
     if p.returncode == 4:
@@ -1004,7 +1011,9 @@ def _collect(task_id, rd, payload):
     progress = _read(rd / "progress.json", {}) or {}
     answers = [v for v in progress.values() if isinstance(v, dict) and v.get("answer")]
     if not answers:
-        raise PipelinePause("本轮无有效答案，请确认会话/Cookie 后重贴 cURL 并 resume")
+        hint = ("请检查正式 Agent API 配置与 delegated_token" if transport == "personal_agent_api"
+                else "请确认会话/Cookie 后重贴 cURL")
+        raise PipelinePause("本轮无有效答案，%s 并 resume" % hint)
     cases = _read(rd / "cases.json", []) or []
     unanswered = [str(c.get("qid", "")) for c in cases
                   if c.get("qid") and not (progress.get(c["qid"]) or {}).get("answer")]
@@ -1015,7 +1024,9 @@ def _collect(task_id, rd, payload):
         raise PipelinePause("仍有 %d 题未采集成功：%s；可稍后补采或重新续跑" % (len(unanswered), shown))
     errs = [v.get("err", "") for v in progress.values() if isinstance(v, dict) and v.get("err")]
     if any("401" in str(e) or "403" in str(e) or "session" in str(e).lower() for e in errs):
-        raise PipelinePause("会话失效，请重贴 cURL 后 resume")
+        hint = ("请检查正式 Agent API 凭证并重新换签" if transport == "personal_agent_api"
+                else "请重贴 cURL")
+        raise PipelinePause("会话失效，%s 后 resume" % hint)
     store.release_lock(task_id)
     return True
 

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import time
 from pathlib import Path
@@ -46,10 +47,40 @@ def save_agent(body, actor=None):
         raise ValueError("Agent 名称不能为空")
     agent_id = str(body.get("agent_id") or "").strip() or _new_id("agent", name)
     assistant_ref = str(body.get("assistant_ref") or "").strip()
-    payload = dict(body.get("payload") or {})
-    for key in ("target", "profile", "execution", "report", "description"):
+    existing = store.get_agent(agent_id)
+    payload = dict(existing.get("payload") or {}) if existing else {}
+    payload.update(dict(body.get("payload") or {}))
+    suggested = body.get("suggested_sets")
+    if suggested is None:
+        suggested = payload.get("suggested_sets") or []
+    if isinstance(suggested, str):
+        suggested = [x.strip() for x in re.split(r"[\r\n,，、]+", suggested) if x.strip()]
+    payload["suggested_sets"] = list(dict.fromkeys(str(x).strip() for x in suggested if str(x).strip()))[:30]
+    for key in ("target", "profile", "execution", "report", "description", "transport", "api"):
         if key in body:
             payload[key] = body[key]
+    transport = str(body.get("transport") or payload.get("transport") or "browser_curl").lower()
+    if transport not in ("browser_curl", "personal_agent_api"):
+        raise ValueError("不支持的调用方式: %s" % transport)
+    payload["transport"] = transport
+    api_cfg = dict(payload.get("api") or {})
+    if transport == "personal_agent_api":
+        api_cfg.update({
+            "base_url": str(body.get("api_base_url") or api_cfg.get("base_url") or "").strip(),
+            "client_id_env": str(body.get("api_client_id_env") or api_cfg.get("client_id_env") or "PA_CLIENT_ID").strip(),
+            "client_secret_env": str(body.get("api_client_secret_env") or api_cfg.get("client_secret_env") or "PA_CLIENT_SECRET").strip(),
+            "subject_token_env": str(body.get("api_subject_token_env") or api_cfg.get("subject_token_env") or "PA_SUBJECT_TOKEN").strip(),
+            "principal_ref": str(body.get("api_principal_ref") or api_cfg.get("principal_ref") or "").strip(),
+            "identity_issuer": str(body.get("api_identity_issuer") or api_cfg.get("identity_issuer") or "").strip(),
+            "identity_subject": str(body.get("api_identity_subject") or api_cfg.get("identity_subject") or "").strip(),
+            "assistant_ref": assistant_ref or str(api_cfg.get("assistant_ref") or "").strip(),
+        })
+        missing = [k for k in ("base_url", "principal_ref", "assistant_ref") if not api_cfg.get(k)]
+        if missing:
+            raise ValueError("正式 API 配置缺少: %s" % ", ".join(missing))
+        payload["api"] = api_cfg
+        if not assistant_ref:
+            assistant_ref = api_cfg["assistant_ref"]
     curl_text = str(body.get("curl_text") or payload.get("curl_text") or "").strip()
     if curl_text:
         parsed = extract_credentials(curl_text)
@@ -91,8 +122,10 @@ def save_test_set(body, actor=None):
     version = int(existing["version"] or 1) if existing else 1
     if body.get("bump_version"):
         version += 1
+    payload = dict(existing.get("payload") or {}) if existing else {}
+    payload.update(dict(body.get("payload") or {}))
     store.save_test_set(set_id, agent_id, name, body.get("description") or "",
-                        body.get("status") or "enabled", version, body.get("payload") or {},
+                        body.get("status") or "enabled", version, payload,
                         _actor_name(actor))
     return store.get_test_set(set_id)
 
@@ -165,8 +198,8 @@ def save_test_plan(body, actor=None):
     version = int(existing["version"] or 1) if existing else 1
     if body.get("bump_version"):
         version += 1
-    config = body.get("payload") or body.get("config") or {}
-    config = dict(config)
+    config = dict(existing.get("payload") or {}) if existing else {}
+    config.update(dict(body.get("payload") or body.get("config") or {}))
     if "set_ids" in body:
         config["set_ids"] = body["set_ids"]
     if "strategy" in body:
@@ -175,9 +208,15 @@ def save_test_plan(body, actor=None):
         config["profile"] = body["profile"]
     if "execution" in body:
         config["execution"] = body["execution"]
+    # 已发布计划被修改后必须重新发布，不能直接影响外部调用。
+    status = body.get("status") or (existing["status"] if existing else "draft")
+    if existing and not body.get("status") and existing.get("status") == "enabled":
+        old_config = json.dumps(_plan_config(existing), ensure_ascii=False, sort_keys=True)
+        new_config = json.dumps(_plan_config({"payload": config}), ensure_ascii=False, sort_keys=True)
+        if old_config != new_config:
+            status = "draft"
     store.save_test_plan(plan_id, name, agent_id, plan_type,
-                         body.get("status") or (existing["status"] if existing else "draft"),
-                         version, config, _actor_name(actor))
+                         status, version, config, _actor_name(actor))
     return store.get_test_plan(plan_id)
 
 
@@ -186,13 +225,21 @@ def publish_test_plan(plan_id, actor=None):
     if not plan:
         raise ValueError("测试计划不存在: %s" % plan_id)
     version = int(plan.get("version") or 1)
+    config = _plan_config(plan)
+    existing_version = store.get_plan_version(plan_id, version)
+    if existing_version:
+        old_config = dict((existing_version.get("payload") or {}).get("config") or {})
+        old_text = json.dumps(old_config, ensure_ascii=False, sort_keys=True)
+        new_text = json.dumps(config, ensure_ascii=False, sort_keys=True)
+        if old_text != new_text:
+            version += 1
     snapshot = {
         "plan_id": plan_id,
         "name": plan["name"],
         "agent_id": plan["agent_id"],
         "type": plan["type"],
         "version": version,
-        "config": _plan_config(plan),
+        "config": config,
     }
     store.save_plan_version(plan_id, version, snapshot, _actor_name(actor))
     store.save_test_plan(plan_id, plan["name"], plan["agent_id"], plan["type"],
@@ -201,16 +248,21 @@ def publish_test_plan(plan_id, actor=None):
 
 
 def list_all_plans():
-    return [{
-        "plan_id": p["plan_id"],
-        "name": p["name"],
-        "agent_id": p["agent_id"],
-        "type": p["type"],
-        "version": int(p.get("version") or 1),
-        "status": p["status"],
-        "set_count": len((p.get("payload") or {}).get("set_ids") or []),
-        "enabled": p["status"] == "enabled",
-    } for p in store.list_test_plans()]
+    plans = []
+    for p in store.list_test_plans():
+        config = _plan_config(p)
+        plans.append({
+            "plan_id": p["plan_id"],
+            "name": p["name"],
+            "agent_id": p["agent_id"],
+            "type": p["type"],
+            "version": int(p.get("version") or 1),
+            "status": p["status"],
+            "set_count": len(config.get("set_ids") or []),
+            "profile": config.get("profile") or "",
+            "enabled": p["status"] == "enabled",
+        })
+    return plans
 
 
 def list_public_plans():
@@ -308,7 +360,21 @@ def run_plan(plan_id, body=None, actor=None):
         raise ValueError("测试计划绑定的 Agent 不存在")
     agent_payload = agent.get("payload") or {}
     target_cfg = dict(agent_payload.get("target") or {})
-    if not target_cfg.get("curl_file"):
+    transport = str(agent_payload.get("transport") or target_cfg.get("transport") or "browser_curl").lower()
+    target_cfg["transport"] = transport
+    if not target_cfg.get("assistant_ref"):
+        target_cfg["assistant_ref"] = (agent.get("assistant_ref")
+                                      or (agent_payload.get("api") or {}).get("assistant_ref")
+                                      or "")
+    if transport == "personal_agent_api":
+        api_cfg = dict(agent_payload.get("api") or {})
+        if not api_cfg.get("assistant_ref"):
+            api_cfg["assistant_ref"] = target_cfg.get("assistant_ref") or agent.get("assistant_ref") or ""
+        missing = [k for k in ("base_url", "principal_ref", "assistant_ref") if not api_cfg.get(k)]
+        if missing:
+            raise ValueError("Agent 正式 API 配置缺少: %s" % ", ".join(missing))
+        target_cfg["api"] = api_cfg
+    elif not target_cfg.get("curl_file"):
         raise ValueError("Agent 未配置被测 cURL")
     cases = []
     for c in selected:

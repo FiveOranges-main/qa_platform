@@ -850,9 +850,12 @@ def save_test_run(run_id, plan_id, plan_version, state, task_id=None, report_pat
     stamp = now()
     columns = ("run_id", "plan_id", "plan_version", "task_id", "state", "report_path",
                "request_id", "payload", "error", "created_at", "updated_at", "owner")
-    values = (run_id, plan_id, int(plan_version), task_id or "", state, report_path or "",
-              request_id or "", _json_dump(payload), error or "", stamp, stamp, owner or "local")
     with _LOCK, connect() as conn:
+        row = _execute(conn, "SELECT created_at FROM test_runs WHERE run_id=?", (run_id,)).fetchone()
+        created = row["created_at"] if row else stamp
+        values = (run_id, plan_id, int(plan_version), task_id or "", state, report_path or "",
+                  request_id or "", _json_dump(payload), error or "", created, stamp,
+                  owner or "local")
         _upsert(conn, "test_runs", columns, values, "run_id")
     return get_test_run(run_id)
 

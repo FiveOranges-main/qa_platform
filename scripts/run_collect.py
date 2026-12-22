@@ -81,7 +81,10 @@ def _failed_5xx(questions, progress_path):
 def main():
     cfg = load_config()
     ap = argparse.ArgumentParser()
-    ap.add_argument("--curl-file", required=True)
+    ap.add_argument("--curl-file", default="", help="浏览器 cURL 文件；personal_agent_api 模式不需要")
+    ap.add_argument("--transport", default="browser_curl",
+                    choices=("browser_curl", "personal_agent_api"))
+    ap.add_argument("--api-config-json", default="", help="正式 Agent API 配置 JSON")
     ap.add_argument("--out", required=True, help="progress.json 绝对路径或 runs/<task_id>/progress.json")
     ap.add_argument("--cases", default=None, help="cases.json；不传则取 out 同目录")
     ap.add_argument("--questions", default=None, help="自定义 questions.json；优先于 cases.json")
@@ -110,37 +113,64 @@ def main():
         print("没有待采集题目，跳过采集阶段")
         return
 
+    cookie = ""
     cookie_env = env_name(a.cookie_env, "QA_COOKIE")
-    cookie = os.environ.get(cookie_env)
-    if not cookie:
-        raise SystemExit("环境变量 %s 未设置，不能跑真采集" % cookie_env)
+    api_cfg = {}
+    if a.api_config_json:
+        try:
+            api_cfg = json.loads(a.api_config_json)
+        except ValueError as e:
+            raise SystemExit("正式 API 配置 JSON 无效: %s" % e)
+        if not isinstance(api_cfg, dict):
+            raise SystemExit("正式 API 配置必须是对象")
 
-    raw = Path(a.curl_file).read_text(encoding="utf-8")
-    msg = _find_message_request(raw)
-    if not msg:
-        raise SystemExit("cURL 缺发消息请求（POST .../sessions/{id}/messages）")
-    base = msg["url"].split("/sessions")[0]
-    ref = a.assistant_ref
-    if not ref and msg["body"]:
-        m = re.search(r'"assistantRef"\s*:\s*"([^"]+)"', msg["body"])
-        ref = m.group(1) if m else ""
-    if not ref:
-        raise SystemExit("未能从 cURL 解析 assistantRef，请显式传 --assistant-ref")
+    if a.transport == "personal_agent_api":
+        ref = a.assistant_ref or str(api_cfg.get("assistant_ref") or "")
+        if not ref:
+            raise SystemExit("正式 API 模式缺少 assistant_ref")
+        collect_cfg = {
+            "profile": a.profile,
+            "transport": a.transport,
+            "assistant_ref": ref,
+            "gap_seconds": a.gap_seconds,
+            "fail_limit": a.fail_limit,
+            "probe_interval": a.probe_interval,
+            "outputs": {"progress": str(out_path)},
+            "api": api_cfg,
+        }
+        print("transport = personal_agent_api")
+        print("assistantRef =", ref)
+    else:
+        cookie = os.environ.get(cookie_env)
+        if not cookie:
+            raise SystemExit("环境变量 %s 未设置，不能跑真采集" % cookie_env)
+        raw = Path(a.curl_file).read_text(encoding="utf-8")
+        msg = _find_message_request(raw)
+        if not msg:
+            raise SystemExit("cURL 缺发消息请求（POST .../sessions/{id}/messages）")
+        base = msg["url"].split("/sessions")[0]
+        ref = a.assistant_ref
+        if not ref and msg["body"]:
+            m = re.search(r'"assistantRef"\s*:\s*"([^"]+)"', msg["body"])
+            ref = m.group(1) if m else ""
+        if not ref:
+            raise SystemExit("未能从 cURL 解析 assistantRef，请显式传 --assistant-ref")
+        collect_cfg = {
+            "profile": a.profile,
+            "transport": a.transport,
+            "base_url": base,
+            "assistant_ref": ref,
+            "gap_seconds": a.gap_seconds,
+            "fail_limit": a.fail_limit,
+            "probe_interval": a.probe_interval,
+            "outputs": {"progress": str(out_path)},
+            "auth_env": cookie_env,
+        }
+        print("base_url =", base)
+        print("assistantRef =", ref)
 
-    collect_cfg = {
-        "profile": a.profile,
-        "base_url": base,
-        "assistant_ref": ref,
-        "gap_seconds": a.gap_seconds,
-        "fail_limit": a.fail_limit,
-        "probe_interval": a.probe_interval,
-        "outputs": {"progress": str(out_path)},
-        "auth_env": cookie_env,
-    }
     cfg_path = run_dir / "collect_config.json"
     cfg_path.write_text(json.dumps(collect_cfg, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("base_url =", base)
-    print("assistantRef =", ref)
     print("待跑 %d / %d 题 -> %s" % (len(targets), len(all_questions), target_path))
     print("配置写入", cfg_path)
 
@@ -149,9 +179,11 @@ def main():
         return
 
     child_env = os.environ.copy()
-    child_env["QA_COOKIE"] = cookie
+    if cookie:
+        child_env["QA_COOKIE"] = cookie
     child_env["PYTHONIOENCODING"] = "utf-8"
-    cmd = [sys.executable, adapter_script("collect.py", "collector"),
+    collector_name = ("personal_agent.py" if a.transport == "personal_agent_api" else "collect.py")
+    cmd = [sys.executable, adapter_script(collector_name, "collector"),
            "--questions", str(target_path.resolve()), "--config", str(cfg_path)]
     if a.failed:
         cmd.append("--failed")
@@ -178,7 +210,7 @@ def main():
         print("\n[5xx即时重试] 第 %d 轮，失败 %d 题：%s" % (attempt, len(failed), qids))
         retry_path = run_dir / "questions_5xx_retry.json"
         retry_path.write_text(json.dumps(failed, ensure_ascii=False, indent=1), encoding="utf-8")
-        retry_cmd = [sys.executable, adapter_script("collect.py", "collector"),
+        retry_cmd = [sys.executable, adapter_script(collector_name, "collector"),
                      "--questions", str(retry_path.resolve()), "--config", str(cfg_path)]
         if a.failed:
             retry_cmd.append("--failed")

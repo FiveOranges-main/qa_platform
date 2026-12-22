@@ -49,8 +49,9 @@ psycopg[binary]    PostgreSQL 后端驱动
 平台默认使用仓库内置适配器，不依赖本机 WorkBuddy skill：
 
 ```text
-scripts/adapters/collector/collect.py    # HTTP/SSE 采集
-scripts/adapters/source/                 # 取数与核验
+scripts/adapters/collector/collect.py          # 浏览器 cURL / HTTP/SSE 采集
+scripts/adapters/collector/personal_agent.py   # 正式 Agent API 采集
+scripts/adapters/source/                       # 取数与核验
 scripts/adapters/report/rules.py         # 报告评分规则
 ```
 
@@ -397,6 +398,45 @@ GET  /api/openapi/test-runs/{run_id}            查询运行状态与 HTML 报�
 ```
 
 标准测试集按 Agent 的功能域建立，例如“基础查询集 / 订单履约集 / 采购付款集 / BOM 集”。冒烟、回归属于测试计划策略：冒烟从每个测试集挑 1 条，回归覆盖选中测试集的全部用例。
+
+### 4.1.1 Agent 调用方式
+
+开放测试的 Agent 支持两种采集方式：
+
+```text
+browser_curl         默认。模拟浏览器 cURL / Cookie，适合临时联调。
+personal_agent_api   推荐。调用 OntoEngine 正式 /api/v1/app/* 接口。
+```
+
+正式 API 模式下，Agent 配置只需要填：
+
+```text
+API Base URL
+principal_ref
+identity_issuer / identity_subject（可选）
+client_id / client_secret / subject_token 的环境变量名
+assistant_ref
+```
+
+不要把 `client_secret` 或 `subject_token` 明文写进页面或配置文件。
+可在 `.env` / 部署环境变量中设置：
+
+```text
+PA_CLIENT_ID=
+PA_CLIENT_SECRET=
+PA_SUBJECT_TOKEN=
+```
+
+正式 API 采集流程：
+
+```text
+POST /api/v1/app/oauth/token
+POST /api/v1/app/conversations
+POST /api/v1/app/conversations/{id}/runs
+GET  /api/v1/app/runs/{run_id}
+```
+
+如果 run 返回 `awaiting=form|confirmation`，平台不会自动确认，而是记录为失败并提示人工处理。
 
 ## 5. 快速创建任务
 

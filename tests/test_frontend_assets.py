@@ -205,3 +205,51 @@ def test_openapi_ui_registered():
     qa = (ROOT / "prototype" / "assets" / "qa.js").read_text(encoding="utf-8")
     assert "'openapi'" in qa
     assert "loadOpenAssets" in qa
+
+
+def test_openapi_page_is_guided_and_supports_api_mode():
+    html = (ROOT / "prototype" / "index.html").read_text(encoding="utf-8")
+    for token in ("id=\"oaCurrentAgent\"", "第 1 步 · 配置 Agent", "oaTransportApi",
+                  "oaApiBaseUrl", "oaImportConfirmBtn", "oaPlanSetList", "oaApiInfo"):
+        assert token in html
+    js = (ROOT / "prototype" / "assets" / "views" / "openapi.js").read_text(encoding="utf-8")
+    assert "personal_agent_api" in js
+    assert "confirmOpenCases" in js
+    assert "setOpenAgentTransport" in js
+
+
+def test_openapi_quick_sets_are_agent_specific():
+    html = (ROOT / "prototype" / "index.html").read_text(encoding="utf-8")
+    assert 'id="oaSuggestedSets"' in html
+    assert 'id="oaQuickSets"' in html
+    assert 'onclick="quickOpenSet(\'基础查询集\')"' not in html
+    js = (ROOT / "prototype" / "assets" / "views" / "openapi.js").read_text(encoding="utf-8")
+    assert "suggested_sets" in js
+    assert "oaQuickSets" in js
+
+
+def test_openapi_review_fixes_registered():
+    server = (ROOT / "scripts" / "server.py").read_text(encoding="utf-8")
+    assert "except PermissionError as e:" in server
+    js = (ROOT / "prototype" / "assets" / "views" / "openapi.js").read_text(encoding="utf-8")
+    assert "新建 Agent 并配置推荐测试集后显示" in js
+
+
+def test_openapi_page_newbie_ux_optimizations():
+    html = (ROOT / "prototype" / "index.html").read_text(encoding="utf-8")
+    assert "第 0 步" not in html
+    assert "开始 · 选择当前 Agent" in html
+    assert 'id="oaNextStep"' in html
+    assert 'id="oaApiDetails"' in html
+    assert "已配置则留空；粘贴新 cURL 才会覆盖" in html
+    assert '<input id="oaPlanId" placeholder="系统自动生成" readonly>' in html
+    assert '<select id="oaPlanProfile">' in html
+    save = html.index("saveOpenPlan(this)")
+    preview = html.index("previewOpenPlan()")
+    publish = html.index("publishOpenPlan()")
+    assert save < preview < publish
+
+    js = (ROOT / "prototype" / "assets" / "views" / "openapi.js").read_text(encoding="utf-8")
+    assert "oaNextStep" in js
+    assert "oaApiDetails" in js
+    assert "S.OPEN_PROFILES" in js

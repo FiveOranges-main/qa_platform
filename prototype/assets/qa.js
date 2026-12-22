@@ -5,7 +5,7 @@ import { renderRecent, renderTaskCenter, taskActions, confirmTask, resumeTask, r
 import { renderReports, setReportTab, publishTaskReport, revokePublishedReport } from './views/reports.js?v=b3166f9a';
 import { renderProfileCards, openNewProf, openProf, editProf, closeProf, deleteProf, syncProfMode, saveProf } from './views/profiles.js?v=b3166f9a';
 import { setWizardStep, setMode, uploadCasesFile, confirmCasesPreview, createTask } from './views/wizard.js?v=b3166f9a';
-import { loadOpenAssets, previewOpenPlan, publishOpenPlan, saveOpenAgent, saveOpenPlan, saveOpenSet, uploadOpenCases } from './views/openapi.js?v=12c5c6ca';
+import { confirmOpenCases, loadOpenAssets, newOpenAgent, onOpenAgentChange, previewOpenPlan, publishOpenPlan, quickOpenSet, saveOpenAgent, saveOpenPlan, saveOpenSet, setOpenAgentTransport, showOpenApiInfo, uploadOpenCases } from './views/openapi.js?v=3804874a';
 import { renderAuth, renderSystem, refreshSystem, loginUser, logoutUser, createUser, setUserRole, resetUserPassword, deleteUser } from './views/system.js?v=b3166f9a';
 import { api } from './lib/core.js?v=b3166f9a';
 import { loadPagerPrefs, savePagerPrefs } from './lib/pager.js?v=b3166f9a';
@@ -129,7 +129,8 @@ Object.assign(window,{
   renderTaskDetail,openTaskDetail,closeTaskDetail,
   renderManualReview,saveManualReview,toggleManualReview,
   setWizardStep,setMode,uploadCasesFile,confirmCasesPreview,createTask,
-  loadOpenAssets,previewOpenPlan,publishOpenPlan,saveOpenAgent,saveOpenPlan,saveOpenSet,uploadOpenCases,
+  confirmOpenCases,loadOpenAssets,newOpenAgent,onOpenAgentChange,previewOpenPlan,publishOpenPlan,
+  quickOpenSet,saveOpenAgent,saveOpenPlan,saveOpenSet,setOpenAgentTransport,showOpenApiInfo,uploadOpenCases,
   openNewProf,openProf,editProf,closeProf,deleteProf,syncProfMode,saveProf,esc,
   loginUser,logoutUser,createUser,setUserRole,resetUserPassword,deleteUser
 });

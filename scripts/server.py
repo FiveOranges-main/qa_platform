@@ -355,6 +355,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_file(path)
         except KeyError:
             return self._json(404, {"error": "not found"})
+        except PermissionError as e:
+            return self._json(403, {"error": str(e)})
         except Exception as e:
             return self._json(500, {"error": "%s: %s" % (type(e).__name__, e)})
 

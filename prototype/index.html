@@ -269,53 +269,112 @@
 </div>
 
 <section class="view" id="v-openapi">
-  <div class="page-head"><div><h1>开放测试</h1><p class="sub">维护按 Agent 划分的功能域标准测试集与内置测试计划，供外部平台通过 plan_id 调用</p></div></div>
-  <div id="openapiMsg" class="status-banner">加载中…</div>
+  <div class="page-head"><div><h1>开放测试</h1><p class="sub">按 5 步配置：选 Agent → 建测试集 → 传用例 → 配计划 → 发布接口</p></div></div>
+  <div id="openapiMsg" class="status-banner">正在加载配置…</div>
+
   <div class="card">
-    <h3>Agent</h3>
-    <div class="form-grid">
-      <div><label>Agent ID（留空自动生成）</label><input id="oaAgentId" placeholder="agent-erp"></div>
-      <div><label>名称</label><input id="oaAgentName" placeholder="ERP 问答 Agent"></div>
-      <div><label>assistantRef</label><input id="oaAssistantRef" placeholder="erp-query"></div>
+    <div class="page-head" style="margin-bottom:8px">
+      <div><h3 style="margin:0">开始 · 选择当前 Agent</h3><div class="hint">你有多个 Agent 时，先在这里切换；后面的测试集和计划都会归属于当前 Agent。</div></div>
+      <div class="sp"></div><button class="btn ghost" onclick="newOpenAgent()">＋ 新建 Agent</button><button class="btn ghost" onclick="loadOpenAssets()">刷新</button>
     </div>
-    <div style="display:flex;gap:10px;margin-top:10px"><button class="btn" onclick="saveOpenAgent(this)">保存 Agent</button><button class="btn ghost" onclick="loadOpenAssets()">刷新</button></div>
-    <div id="oaAgents" class="muted" style="margin-top:10px">加载中…</div>
-  </div>
-  <div class="card">
-    <h3>功能域标准测试集</h3>
     <div class="form-grid">
-      <div><label>Agent</label><select id="oaSetAgent"></select></div>
-      <div><label>测试集名称</label><input id="oaSetName" placeholder="基础查询集 / 订单履约集 / BOM 集"></div>
+      <div><label>当前 Agent</label><select id="oaCurrentAgent" onchange="onOpenAgentChange(this.value)"><option value="">加载中…</option></select></div>
+      <div><label>配置状态</label><div id="oaAgentChecklist" class="hint">加载中…</div></div>
+    </div>
+    <div id="oaNextStep" class="status-banner" style="margin-top:10px">正在检查配置…</div>
+  </div>
+
+  <div class="card">
+    <h3>第 1 步 · 配置 Agent</h3>
+    <p class="hint">名称给自己看；assistantRef 是系统识别 Agent 用的。ID 会自动生成，不需要填。</p>
+    <div class="form-grid">
+      <div><label>Agent 名称</label><input id="oaAgentName" placeholder="例如：ERP 问答 Agent"></div>
+      <div><label>assistantRef</label><input id="oaAssistantRef" placeholder="例如：erp-query"></div>
+      <div><label>推荐测试集（每行一个，可选）</label><textarea id="oaSuggestedSets" placeholder="基础查询集&#10;订单履约集&#10;采购付款集&#10;BOM 集"></textarea><div class="field-help">这里的名称会变成第 2 步的“快速创建”按钮。不同 Agent 可以配置不同功能域。</div></div>
+      <div><label>调用方式</label>
+        <div class="seg" style="margin-top:0">
+          <button id="oaTransportBrowser" class="on" onclick="setOpenAgentTransport('browser_curl')"><b>浏览器 cURL</b><span>旧方式，会过期</span></button>
+          <button id="oaTransportApi" onclick="setOpenAgentTransport('personal_agent_api')"><b>正式 API</b><span>推荐，稳定</span></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="oaBrowserConfig" class="fld" style="margin-top:10px">
+      <label>被测 cURL（浏览器复制，含登录态）</label>
+      <textarea id="oaCurlText" placeholder="已配置则留空；粘贴新 cURL 才会覆盖。正式 API 模式不需要填。"></textarea>
+      <div class="field-help">适合临时联调；Cookie 过期后需要重新粘贴。编辑已有 Agent 时留空表示不修改。</div>
+    </div>
+
+    <details id="oaApiDetails" style="margin-top:10px">
+      <summary>高级：正式 API 配置（建议由管理员配置）</summary>
+    <div id="oaApiConfig" class="fld" style="margin-top:10px;display:none">
+      <label>只填配置项；密钥放环境变量，不要填明文</label>
+      <div class="form-grid">
+        <div><label>API Base URL</label><input id="oaApiBaseUrl" placeholder="https://ontoengine.xxx.com"></div>
+        <div><label>principal_ref</label><input id="oaApiPrincipal" placeholder="qa-service-user"></div>
+        <div><label>identity_issuer（可空）</label><input id="oaApiIssuer" placeholder="https://iam.company.com"></div>
+        <div><label>identity_subject（可空）</label><input id="oaApiSubject" placeholder="qa-service-user"></div>
+        <div><label>client_id 环境变量名</label><input id="oaApiClientIdEnv" value="PA_CLIENT_ID"></div>
+        <div><label>client_secret 环境变量名</label><input id="oaApiClientSecretEnv" value="PA_CLIENT_SECRET"></div>
+        <div><label>subject_token 环境变量名</label><input id="oaApiSubjectTokenEnv" value="PA_SUBJECT_TOKEN"></div>
+      </div>
+      <div class="field-help">不要在这里填 client_secret / subject_token 明文。只填环境变量名；真实值放到后端环境变量或凭证库。</div>
+    </div>
+    </details>
+
+    <div style="display:flex;gap:10px;margin-top:10px"><button class="btn" onclick="saveOpenAgent(this)">保存 Agent</button><span class="hint" id="oaAgentMsg"></span></div>
+  </div>
+
+  <div class="card">
+    <h3>第 2 步 · 建立功能域标准测试集</h3>
+    <p class="hint">不要按“冒烟/回归”建测试集。测试集按业务功能建，例如基础查询、订单履约、BOM。</p>
+    <div class="hint" style="margin-bottom:8px">快速创建（来自当前 Agent 的推荐测试集）：<div id="oaQuickSets" style="margin-top:6px">加载中…</div></div>
+    <div class="form-grid">
+      <div><label>测试集名称</label><input id="oaSetName" placeholder="例如：基础查询集"></div>
       <div><label>描述</label><input id="oaSetDesc" placeholder="可选"></div>
     </div>
-    <div style="display:flex;gap:10px;margin-top:10px"><button class="btn" onclick="saveOpenSet(this)">保存测试集</button></div>
+    <div style="display:flex;gap:10px;margin-top:10px"><button class="btn" onclick="saveOpenSet(this)">保存测试集</button><span class="hint" id="oaSetMsg"></span></div>
     <div id="oaSets" class="muted" style="margin-top:10px">加载中…</div>
   </div>
+
   <div class="card">
-    <h3>测试集用例 Excel</h3>
+    <h3>第 3 步 · 上传测试用例</h3>
+    <p class="hint">选择测试集后上传 Excel。平台解析后先预览，确认无误再导入。</p>
     <div class="form-grid">
-      <div><label>测试集</label><select id="oaCaseSet"></select></div>
+      <div><label>测试集</label><select id="oaCaseSet"><option value="">请先建测试集</option></select></div>
       <div><label>Excel 文件</label><input id="oaCasesFile" type="file" accept=".xlsx"></div>
     </div>
-    <div style="display:flex;gap:10px;margin-top:10px"><button class="btn" onclick="uploadOpenCases()">导入用例</button><span class="hint" id="oaCasesMsg"></span></div>
-  </div>
-  <div class="card">
-    <h3>测试计划</h3>
-    <div class="form-grid">
-      <div><label>计划 ID（留空自动生成）</label><input id="oaPlanId" placeholder="smoke-agent-a"></div>
-      <div><label>计划名称</label><input id="oaPlanName" placeholder="Agent A 冒烟测试"></div>
-      <div><label>Agent</label><select id="oaPlanAgent"></select></div>
-      <div><label>类型</label><select id="oaPlanType"><option value="smoke">冒烟</option><option value="regression">回归</option></select></div>
+    <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">
+      <button class="btn" onclick="uploadOpenCases()">解析 Excel</button>
+      <button id="oaImportConfirmBtn" class="btn ghost" style="display:none" onclick="confirmOpenCases()">确认导入</button>
+      <span class="hint" id="oaCasesMsg"></span>
     </div>
-    <div class="fld" style="margin-top:10px"><label>选择标准测试集（每行一个 set_id）</label><textarea id="oaPlanSets" placeholder="set_basic&#10;set_order"></textarea></div>
-    <div class="fld"><label>判卷标准</label><input id="oaPlanProfile" value="customer-faq-v5"></div>
+    <div id="oaCasesPreview" class="muted" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <h3>第 4 步 · 配置测试计划</h3>
+    <p class="hint">冒烟 = 每个测试集挑 1 条；回归 = 选中测试集的全部用例。</p>
+    <div class="form-grid">
+      <div><label>计划名称</label><input id="oaPlanName" placeholder="例如：ERP 冒烟测试"></div>
+      <div><label>计划类型</label><select id="oaPlanType"><option value="smoke">冒烟测试</option><option value="regression">回归测试</option></select></div>
+      <div><label>判卷标准</label><select id="oaPlanProfile"><option value="">加载中…</option></select></div>
+      <div><label>计划 ID（保存后生成）</label><input id="oaPlanId" placeholder="系统自动生成" readonly></div>
+    </div>
+    <div class="fld" style="margin-top:10px"><label>选择标准测试集</label><div id="oaPlanSetList" class="review-list">加载中…</div></div>
     <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">
       <button class="btn" onclick="saveOpenPlan(this)">保存计划</button>
-      <button class="btn ghost" onclick="publishOpenPlan()">发布版本</button>
       <button class="btn ghost" onclick="previewOpenPlan()">预览用例</button>
+      <button class="btn ghost" onclick="publishOpenPlan()">发布版本</button>
+      <button class="btn ghost" onclick="showOpenApiInfo()">查看接口</button>
     </div>
     <pre id="oaPlanPreview" class="code" style="display:none;margin-top:10px;max-height:260px;overflow:auto"></pre>
     <div id="oaPlans" class="muted" style="margin-top:10px">加载中…</div>
+  </div>
+
+  <div class="card">
+    <h3>第 5 步 · 外部平台调用信息</h3>
+    <pre id="oaApiInfo" class="code" style="max-height:240px;overflow:auto">发布计划后显示。</pre>
   </div>
 </section>
 
