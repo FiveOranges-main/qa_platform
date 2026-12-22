@@ -183,3 +183,9 @@ def test_wait_confirm_buttons_distinguish_stages():
     assert "confirm_stage==='review'" in text
     assert "审核并提交拓展用例" in text
     assert "确认过滤字段并开始拓展" in text
+
+
+def test_curl_fix_card_shows_for_source_session_error():
+    text = (ROOT / "prototype" / "assets" / "views" / "detail.js").read_text(encoding="utf-8")
+    assert "取数|取数会话|CSRF|source_curl|K3_COOKIE" in text
+    assert "setCurlFixKind(sourceFix?'source':'target')" in text

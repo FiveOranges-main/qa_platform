@@ -207,7 +207,13 @@ function renderTaskDetail(d){
   renderStability(d.stability_compare);
   renderManualReview(d.manual_review);
   const fix=document.getElementById('curlFixCard');
-  if(fix)fix.style.display=(['PAUSED','FAILED'].includes(t.state)&&/Cookie|登录态/i.test(detail.error||t.error||''))?'block':'none';
+  const fixText=detail.error||t.error||'';
+  const sourceFix=/取数|取数会话|CSRF|source_curl|K3_COOKIE/i.test(fixText);
+  const targetFix=/Cookie|登录态|messages|QA_COOKIE/i.test(fixText);
+  if(fix){
+    fix.style.display=(['PAUSED','FAILED'].includes(t.state)&&(sourceFix||targetFix))?'block':'none';
+    if(fix.style.display==='block'&&typeof setCurlFixKind==='function')setCurlFixKind(sourceFix?'source':'target');
+  }
   const settingsCard=document.getElementById('taskSettingsCard');
   if(settingsCard){
     settingsCard.style.display=['PAUSED','FAILED','CANCELLED'].includes(t.state)?'block':'none';
