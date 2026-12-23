@@ -447,7 +447,7 @@ strategy = smoke         每个 Agent 的每个测试集挑 1 条
 strategy = regression    选中 Agent 的全部用例
 ```
 
-执行时每条用例携带自己的 `assistant_ref`，平台按用例调用对应 Agent；最终生成一份 HTML 报告，报告中按 Agent / 测试集分组展示。
+执行时每条用例携带自己的 `assistant_ref`，平台按用例调用对应 Agent；最终生成一份 HTML 报告，报告中按 Agent 分组，表格中标注测试集名称。
 
 如果 run 返回 `awaiting=form|confirmation`，平台不会自动确认，而是记录为失败并提示人工处理。
 

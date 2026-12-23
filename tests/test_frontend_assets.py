@@ -226,3 +226,18 @@ def test_openapi_page_uses_live_agents_and_no_agent_config():
 def test_server_rejects_manual_agent_config():
     server = (ROOT / "scripts" / "server.py").read_text(encoding="utf-8")
     assert "Agent 由正式 API 实时获取，不允许手工配置" in server
+
+
+def test_openapi_test_set_and_cases_are_same_step():
+    html = (ROOT / "prototype" / "index.html").read_text(encoding="utf-8")
+    assert "第 2 步 · 标准测试集与用例" in html
+    assert "第 3 步 · 配置测试计划" in html
+    assert "第 4 步 · 外部平台调用信息" in html
+    assert "第 3 步 · 上传测试用例" not in html
+    assert 'id="oaCaseSet"' not in html
+    assert 'id="oaCasesFile"' not in html
+    assert 'id="oaCasesPreview"' in html
+    js = (ROOT / "prototype" / "assets" / "views" / "openapi.js").read_text(encoding="utf-8")
+    assert "parseOpenCases" in js
+    assert "cancelOpenCases" in js
+    assert "_fileId" in js

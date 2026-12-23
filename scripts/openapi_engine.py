@@ -272,7 +272,8 @@ def _select_cases(config):
                 case["orig"] = original_qid
                 case["qid"] = "%s::%s::%s" % (ref, test_set["set_id"], original_qid)
                 case["assistant_ref"] = ref
-                case["category"] = agent.get("display_name") or ref
+                display = agent.get("display_name") or ref
+                case["category"] = display if display == ref else "%s (%s)" % (display, ref)
                 case["source"] = test_set["name"]
                 case["set_id"] = test_set["set_id"]
                 selected.append(case)
@@ -365,6 +366,7 @@ def _run_view(run):
         "task_id": task_id, "state": run["state"],
         "case_count": int((run.get("payload") or {}).get("case_count") or 0),
         "agent_refs": (run.get("payload") or {}).get("agent_refs") or [],
+        "warnings": (run.get("payload") or {}).get("warnings") or [],
         "report_url": "/tasks/%s/report" % task_id if task_id else "",
         "error": run.get("error") or "",
         "created_at": run["created_at"], "updated_at": run["updated_at"],

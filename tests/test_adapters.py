@@ -247,3 +247,77 @@ def test_personal_agent_token_cache_keyed_by_subject_token(monkeypatch):
     monkeypatch.setenv("PA_SUBJECT_TOKEN", "token-b")
     assert provider.get() == "delegated"
     assert calls == ["token-a", "token-b"]
+
+
+def test_personal_agent_retries_token_error_on_post(monkeypatch):
+    import importlib.util
+
+    path = ROOT / "scripts" / "personal_agent_api.py"
+    spec = importlib.util.spec_from_file_location("personal_agent_api_post_retry", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    class FakeToken:
+        def __init__(self):
+            self.value = "old"
+
+        def get(self, force=False):
+            if force:
+                self.value = "new"
+            return self.value
+
+    provider = FakeToken()
+    seen = []
+
+    def fake_http_json(method, url, headers, body=None, timeout=40):
+        seen.append((method, url, headers.get("Authorization")))
+        if method == "POST" and url.endswith("/conversations") and headers.get("Authorization") == "Bearer old":
+            raise mod.ApiError("token revoked", code="TOKEN_REVOKED", status=401)
+        if url.endswith("/conversations"):
+            return {"code": "ok", "data": {"id": "conv1"}}
+        if url.endswith("/runs"):
+            return {"code": "ok", "data": {"id": "run1"}}
+        if "/runs/run1" in url:
+            return {"code": "ok", "data": {"status": "succeeded", "awaiting": None,
+                                           "result": {"answer": "ok"}}}
+        raise AssertionError(url)
+
+    monkeypatch.setattr(mod, "http_json", fake_http_json)
+    answer, _ = mod.ask_one({"base_url": "https://onto.example"}, "erp-query", "问题", "Q1", provider)
+    assert answer == "ok"
+    assert ("POST", "https://onto.example/api/v1/app/conversations", "Bearer new") in seen
+
+
+def test_personal_agent_scenario_refs_by_assistant(monkeypatch):
+    import importlib.util
+
+    path = ROOT / "scripts" / "personal_agent_api.py"
+    spec = importlib.util.spec_from_file_location("personal_agent_api_scenario", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    class FakeToken:
+        def get(self, force=False):
+            return "token"
+
+    bodies = []
+
+    def fake_http_json(method, url, headers, body=None, timeout=40):
+        if body is not None:
+            bodies.append(dict(body))
+        if url.endswith("/conversations"):
+            return {"code": "ok", "data": {"id": "conv1"}}
+        if url.endswith("/runs"):
+            return {"code": "ok", "data": {"id": "run1"}}
+        if "/runs/run1" in url:
+            return {"code": "ok", "data": {"status": "succeeded", "awaiting": None,
+                                           "result": {"answer": "ok"}}}
+        raise AssertionError(url)
+
+    monkeypatch.setattr(mod, "http_json", fake_http_json)
+    cfg = {"base_url": "https://onto.example",
+           "scenario_refs": ["global.scene"],
+           "scenario_refs_by_assistant": {"erp-query": ["erp.scene"]}}
+    mod.ask_one(cfg, "erp-query", "问题", "Q1", FakeToken())
+    assert bodies[0]["scenario_refs"] == ["erp.scene"]
+    assert bodies[1]["scenario_refs"] == ["erp.scene"]

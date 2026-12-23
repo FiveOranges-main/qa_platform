@@ -67,6 +67,8 @@
     "subject_token_expires_in": 1800,
     "poll_interval": 2,
     "poll_timeout": 600,
+    "scenario_refs": [],
+    "scenario_refs_by_assistant": {},
     "recommended_sets": {
       "erp-query": ["基础查询集", "订单履约集", "采购付款集", "BOM 集"],
       "kd-sales-analysis": ["销售汇总集", "客户分析集", "区域业绩集"],

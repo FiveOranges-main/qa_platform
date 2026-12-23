@@ -12,6 +12,8 @@ function _opts(list, selected='', placeholder=''){
 function _setText(id,text){const el=document.getElementById(id);if(el)el.innerHTML=text;}
 function _show(id,on){const el=document.getElementById(id);if(el)el.style.display=on?'block':'none';}
 function _val(id,value){const el=document.getElementById(id);if(el)el.value=value;}
+function _fileId(setId){return 'oaFile_'+String(setId||'').replace(/[^A-Za-z0-9_-]/g,'_');}
+function _setMsgId(setId){return 'oaCaseMsg_'+String(setId||'').replace(/[^A-Za-z0-9_-]/g,'_');}
 
 async function loadOpenAssets(){
   try{
@@ -56,10 +58,17 @@ function renderOpenUI(){
     return `<button class="btn ghost" ${exists?'disabled title="已创建"':''} onclick="quickOpenSet('${esc(name).replace(/'/g,"\\'")}')">${esc(name)}${exists?'（已建）':''}</button>`;
   }).join(' '):'当前 Agent 未配置推荐测试集，可手动填写。');
 
-  _setText('oaCaseSet',_opts(agentSets.map(s=>({value:s.set_id,label:s.name})),'','请选择测试集'));
   _setText('oaSets',agentSets.length?agentSets.map(s=>{
     const n=S.OPEN_CASE_COUNTS[s.set_id]||0;
-    return `<div class="hint">${esc(s.name)} · <b>${n}</b> 条用例 · ${n?'已就绪':'未上传用例'}</div>`;
+    const fid=_fileId(s.set_id), mid=_setMsgId(s.set_id);
+    const sid=esc(s.set_id).replace(/'/g,"\\'");
+    return `<div class="review-item" style="align-items:center;gap:10px;flex-wrap:wrap">
+      <span><b>${esc(s.name)}</b> · ${n} 条用例 · ${n?'已就绪':'未上传用例'}</span>
+      <span class="sp"></span>
+      <input id="${fid}" type="file" accept=".xlsx" style="max-width:240px">
+      <button class="btn ghost" onclick="parseOpenCases('${sid}')">解析并导入</button>
+      <span class="hint" id="${mid}"></span>
+    </div>`;
   }).join(''):'当前 Agent 还没有测试集。');
 
   _setText('oaPlanAgents',agents.map(a=>
@@ -80,10 +89,10 @@ function renderOpenUI(){
   if(!agents.length)next='正式 API 未返回 Agent，无法继续配置。';
   else if(!current)next='第 2 步：选择一个 Agent。';
   else if(!agentSets.length)next='第 2 步：建立至少一个功能域标准测试集。';
-  else if(!readySets.length)next='第 3 步：给测试集上传 Excel 用例。';
-  else if(!plans.length)next='第 4 步：配置并保存一个测试计划。';
-  else if(!plans.some(p=>p.status==='enabled'))next='第 4 步：预览用例后发布测试计划。';
-  else next='配置完成。可在第 5 步查看外部平台调用信息。';
+  else if(!readySets.length)next='第 2 步：直接在测试集右侧上传 Excel 用例。';
+  else if(!plans.length)next='第 3 步：配置并保存一个测试计划。';
+  else if(!plans.some(p=>p.status==='enabled'))next='第 3 步：预览用例后发布测试计划。';
+  else next='配置完成。可在第 4 步查看外部平台调用信息。';
   _setText('oaNextStep',next);
 }
 
@@ -100,10 +109,9 @@ async function saveOpenSet(btn){
     toast('测试集已保存');await loadOpenAssets();
   }catch(e){_msg('保存测试集失败：'+e.message,true)}finally{done()}
 }
-async function uploadOpenCases(){
-  const input=document.getElementById('oaCasesFile'),file=input&&input.files&&input.files[0];
-  const msg=document.getElementById('oaCasesMsg');const setId=val('oaCaseSet');
-  if(!setId){if(msg)msg.textContent='请先选择测试集';return}
+async function parseOpenCases(setId){
+  const input=document.getElementById(_fileId(setId)),file=input&&input.files&&input.files[0];
+  const msg=document.getElementById(_setMsgId(setId));
   if(!file){if(msg)msg.textContent='请先选择 Excel';return}
   if(msg)msg.textContent='解析中…';
   try{
@@ -112,16 +120,24 @@ async function uploadOpenCases(){
     const parsed=await api('/api/cases/import',{method:'POST',body:JSON.stringify({filename:file.name,content_base64:btoa(binary)})});
     S.OPEN_PENDING_CASES=parsed.cases||[];S.OPEN_PENDING_SET=setId;
     if(msg)msg.textContent='解析到 '+S.OPEN_PENDING_CASES.length+' 条，请确认导入';
-    _setText('oaCasesPreview','<pre class="code">'+esc(JSON.stringify(S.OPEN_PENDING_CASES.slice(0,5),null,2))+'</pre>');
-    _show('oaImportConfirmBtn',true);
+    const setName=(S.OPEN_SETS||[]).find(s=>s.set_id===setId)?.name||setId;
+    _setText('oaCasesPreviewText','待导入测试集：<b>'+esc(setName)+'</b> · 共 '+S.OPEN_PENDING_CASES.length+' 条');
+    const bodyEl=document.getElementById('oaCasesPreviewBody');
+    if(bodyEl)bodyEl.textContent=JSON.stringify(S.OPEN_PENDING_CASES.slice(0,5),null,2);
+    _show('oaCasesPreview',true);
   }catch(e){if(msg)msg.textContent='解析失败：'+e.message;_msg('解析 Excel 失败：'+e.message,true)}
 }
+function cancelOpenCases(){
+  const msg=document.getElementById(_setMsgId(S.OPEN_PENDING_SET));
+  S.OPEN_PENDING_CASES=null;S.OPEN_PENDING_SET='';_show('oaCasesPreview',false);
+  if(msg)msg.textContent='已取消';
+}
 async function confirmOpenCases(){
-  const msg=document.getElementById('oaCasesMsg');
-  if(!S.OPEN_PENDING_CASES||!S.OPEN_PENDING_SET){if(msg)msg.textContent='没有可确认的用例';return}
+  const setId=S.OPEN_PENDING_SET,msg=document.getElementById(_setMsgId(setId));
+  if(!S.OPEN_PENDING_CASES||!setId){_msg('没有可确认的用例',true);return}
   try{
-    const r=await api('/api/openapi/test-sets/'+encodeURIComponent(S.OPEN_PENDING_SET)+'/cases',{method:'POST',body:JSON.stringify({cases:S.OPEN_PENDING_CASES})});
-    S.OPEN_PENDING_CASES=null;_show('oaImportConfirmBtn',false);
+    const r=await api('/api/openapi/test-sets/'+encodeURIComponent(setId)+'/cases',{method:'POST',body:JSON.stringify({cases:S.OPEN_PENDING_CASES})});
+    S.OPEN_PENDING_CASES=null;S.OPEN_PENDING_SET='';_show('oaCasesPreview',false);
     if(msg)msg.textContent='已导入 '+r.imported+' 条';toast('用例已导入');await loadOpenAssets();
   }catch(e){if(msg)msg.textContent='导入失败：'+e.message;_msg('导入失败：'+e.message,true)}
 }
@@ -166,5 +182,6 @@ async function showOpenApiInfo(){
   const info='plan_id: '+id+'\n\nGET  /api/openapi/test-plans\nPOST /api/openapi/test-plans/'+id+'/run\nGET  /api/openapi/test-runs/{run_id}\n\n请求体可为空，或：\n{"request_id":"external-001"}\n\n完成后从 run 结果读取 report_url。';
   _setText('oaApiInfo','<pre class="code">'+esc(info)+'</pre>');
 }
-export {confirmOpenCases, loadOpenAssets, onOpenAgentChange, onOpenPlanScopeChange, previewOpenPlan,
-  publishOpenPlan, quickOpenSet, saveOpenPlan, saveOpenSet, selectOpenPlan, showOpenApiInfo, uploadOpenCases};
+export {cancelOpenCases, confirmOpenCases, loadOpenAssets, onOpenAgentChange, onOpenPlanScopeChange,
+  parseOpenCases, previewOpenPlan, publishOpenPlan, quickOpenSet, saveOpenPlan, saveOpenSet,
+  selectOpenPlan, showOpenApiInfo};

@@ -281,8 +281,8 @@
   </div>
 
   <div class="card">
-    <h3>第 2 步 · 建立功能域标准测试集</h3>
-    <p class="hint">标准测试集按 Agent 建立，例如基础查询集、订单履约集、BOM 集；不是按冒烟/回归建立。</p>
+    <h3>第 2 步 · 标准测试集与用例</h3>
+    <p class="hint">先选 Agent，再新建功能域测试集；建好后直接在每个测试集右侧上传 Excel。标准测试集按业务功能建，不按冒烟/回归建。</p>
     <div class="form-grid">
       <div><label>选择 Agent</label><select id="oaSetAgent" onchange="onOpenAgentChange(this.value)"><option value="">请选择 Agent</option></select></div>
       <div><label>测试集名称</label><input id="oaSetName" placeholder="例如：基础查询集"></div>
@@ -291,25 +291,15 @@
     <div class="hint" style="margin-top:10px">快速创建（来自本地推荐配置）：<div id="oaQuickSets" style="margin-top:6px">加载中…</div></div>
     <div style="display:flex;gap:10px;margin-top:10px"><button class="btn" onclick="saveOpenSet(this)">保存测试集</button><span class="hint" id="oaSetMsg"></span></div>
     <div id="oaSets" class="muted" style="margin-top:10px">加载中…</div>
+    <div id="oaCasesPreview" class="fld" style="display:none;margin-top:10px">
+      <div class="hint" id="oaCasesPreviewText"></div>
+      <pre id="oaCasesPreviewBody" class="code" style="max-height:180px;overflow:auto"></pre>
+      <div style="display:flex;gap:10px;margin-top:8px"><button class="btn" onclick="confirmOpenCases()">确认导入</button><button class="btn ghost" onclick="cancelOpenCases()">取消</button></div>
+    </div>
   </div>
 
   <div class="card">
-    <h3>第 3 步 · 上传测试用例</h3>
-    <p class="hint">选择测试集后上传 Excel。解析后先预览，确认无误再导入。</p>
-    <div class="form-grid">
-      <div><label>测试集</label><select id="oaCaseSet"><option value="">请选择测试集</option></select></div>
-      <div><label>Excel 文件</label><input id="oaCasesFile" type="file" accept=".xlsx"></div>
-    </div>
-    <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">
-      <button class="btn" onclick="uploadOpenCases()">解析 Excel</button>
-      <button id="oaImportConfirmBtn" class="btn ghost" style="display:none" onclick="confirmOpenCases()">确认导入</button>
-      <span class="hint" id="oaCasesMsg"></span>
-    </div>
-    <div id="oaCasesPreview" class="muted" style="margin-top:10px"></div>
-  </div>
-
-  <div class="card">
-    <h3>第 4 步 · 配置测试计划</h3>
+    <h3>第 3 步 · 配置测试计划</h3>
     <p class="hint">计划支持跨 Agent。冒烟 = 每个 Agent 的每个测试集挑 1 条；回归 = 选中 Agent 的全部用例。</p>
     <div class="form-grid">
       <div><label>计划名称</label><input id="oaPlanName" placeholder="例如：所有 Agent 冒烟测试"></div>
@@ -331,7 +321,7 @@
   </div>
 
   <div class="card">
-    <h3>第 5 步 · 外部平台调用信息</h3>
+    <h3>第 4 步 · 外部平台调用信息</h3>
     <pre id="oaApiInfo" class="code" style="max-height:240px;overflow:auto">发布计划后显示。</pre>
   </div>
 </section>

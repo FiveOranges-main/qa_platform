@@ -147,6 +147,27 @@ def _idempotency_key(cfg, assistant_ref, qid, question, kind):
     return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32]
 
 
+_TOKEN_ERRORS = ("TOKEN_REVOKED", "MEMBERSHIP_STALE", "AUTH_REQUIRED", "SUBJECT_CREDENTIAL_EXPIRED")
+
+
+def _scenario_refs(cfg, assistant_ref):
+    by_ref = cfg.get("scenario_refs_by_assistant") or {}
+    refs = by_ref.get(assistant_ref)
+    if refs is None:
+        refs = cfg.get("scenario_refs")
+    return refs if isinstance(refs, list) and refs else None
+
+
+def _post_with_token_retry(method, url, token, provider, body, idempotency_key):
+    try:
+        return http_json(method, url, _bearer(token, idempotency_key), body)
+    except ApiError as e:
+        if e.code not in _TOKEN_ERRORS:
+            raise
+        token = provider.get(force=True)
+        return http_json(method, url, _bearer(token, idempotency_key), body)
+
+
 def ask_one(cfg, assistant_ref, question, qid, provider=None):
     """对一个 Agent 提交一次 run，并返回最终答案。"""
     cfg = cfg or api_config()
@@ -160,27 +181,28 @@ def ask_one(cfg, assistant_ref, question, qid, provider=None):
     if cfg.get("conversation_title_template"):
         conv_body["title"] = str(cfg["conversation_title_template"]).replace(
             "{{qid}}", str(qid)).replace("{{assistant_ref}}", str(assistant_ref))
-    scenario_refs = cfg.get("scenario_refs")
-    if isinstance(scenario_refs, list) and scenario_refs:
+    scenario_refs = _scenario_refs(cfg, assistant_ref)
+    if scenario_refs:
         conv_body["scenario_refs"] = scenario_refs
 
-    conv = http_json("POST", base + "/api/v1/app/conversations",
-                     _bearer(token, _idempotency_key(cfg, assistant_ref, qid, question, "conversation")),
-                     conv_body)["data"]
+    conv = _post_with_token_retry(
+        "POST", base + "/api/v1/app/conversations", token, provider, conv_body,
+        _idempotency_key(cfg, assistant_ref, qid, question, "conversation"))["data"]
     conversation_id = conv.get("id")
     if not conversation_id:
         raise ApiError("创建会话响应缺少 id", code="CONVERSATION_MISSING")
 
     run_body = {"message": question, "assistant_ref": assistant_ref}
-    if isinstance(scenario_refs, list) and scenario_refs:
+    if scenario_refs:
         run_body["scenario_refs"] = scenario_refs
     if cfg.get("citation_delivery"):
         run_body["citation_delivery"] = cfg["citation_delivery"]
     if cfg.get("root_task_ref"):
         run_body["root_task_ref"] = str(cfg["root_task_ref"])
-    run = http_json("POST", base + "/api/v1/app/conversations/%s/runs" % conversation_id,
-                    _bearer(token, _idempotency_key(cfg, assistant_ref, qid, question, "run")),
-                    run_body)["data"]
+    run = _post_with_token_retry(
+        "POST", base + "/api/v1/app/conversations/%s/runs" % conversation_id,
+        token, provider, run_body,
+        _idempotency_key(cfg, assistant_ref, qid, question, "run"))["data"]
     run_id = run.get("id")
     if not run_id:
         raise ApiError("提交 run 响应缺少 id", code="RUN_MISSING")
@@ -193,7 +215,7 @@ def ask_one(cfg, assistant_ref, question, qid, provider=None):
             obj = http_json("GET", base + "/api/v1/app/runs/%s" % run_id,
                             _bearer(token), timeout=30)
         except ApiError as e:
-            if e.code in ("TOKEN_REVOKED", "MEMBERSHIP_STALE", "SUBJECT_CREDENTIAL_EXPIRED", "AUTH_REQUIRED"):
+            if e.code in _TOKEN_ERRORS:
                 token = provider.get(force=True)
                 continue
             raise
